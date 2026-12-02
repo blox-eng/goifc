@@ -29,6 +29,11 @@ for #93, #95 and #100.
 - 2026-11-30: follow best practice, the way IfcOpenShell's Blender tool
   (Bonsai) does it. Decided by: owner.
 - 2026-12-02: spec approved. Decided by: owner.
+- 2026-12-03: a wall that starts where two walls run on in line joins
+  them as a T, not a crowded corner. An editor that joins end to end
+  makes that shape wherever a partition starts on an outer wall.
+  Decided by: builder, under the best-practice ruling; reported to the
+  owner.
 
 ## Goals, non-goals, anti-goals
 
@@ -135,8 +140,10 @@ Approach 1 follows it: joins as data, bodies from the joins, rooms as holes.
   tolerance, and whose axes meet at 15° to 165°. Two ends whose axes run
   on in one line (over 165°) meet as a straight run, with no mitre and no
   check.
-  Three or more ends at one point: no join for any of them, and a
-  `crowded_corner` check.
+  Three ends at one point where two run on in line: those two are a
+  straight run, and the third joins the run as a T, its end trimmed back
+  to the run's face. Any other point with three or more ends: no join for
+  any of them, and a `crowded_corner` check.
 - **T-junction.** An end that lies within the tolerance of a face plane of
   another wall, inside that wall's span, with the wall running away from the
   face. It is built as an explicit `Join` is today. A T end that also meets a

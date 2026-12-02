@@ -148,6 +148,23 @@ Next: builder:build
 - **Done when:** the Run command passes, and `make test` passes.
 - **Commit:** `feat(geometry): report loose walls that overlap (#102)`
 
+## Task 4b: a wall that starts where two walls run on in line joins them as a T
+
+- **Files:** `geometry/find_joins.go`, `geometry/find_joins_test.go`.
+- **Why:** an editor that joins end to end splits an outer wall where a partition starts. Three ends then meet at one point, two of them in line. Today that is a `crowded_corner`: no joins, overlapping bodies, no room. Bonsai treats it as a path join (`ATPATH`).
+- **Test first:**
+  - `TestFindJoinsSplitRunT`: outer walls `a` (0,0)→(6,0) and `b` (6,0)→(12,0), 0.367 thick, body toward +y. Partition `p` (6,0)→(6,5), 0.15 thick. Result: no `crowded_corner`; `p` gets the join `{EndA, a or b}` at path, with its end trimmed to y = 0.367; `a` and `b` stay a straight run (no join between them); no `overlap` check; `Built.Joins` has one `path` entry for `p`.
+  - `TestFindJoinsSplitRunTOffSeam`: the same, but `p`'s strip (x 5.925 to 6.075) spans the seam between `a` and `b`. The plan builds, and `p` is joined to the wall that holds the larger part of its strip, or gets `unjoined` / `off_wall` if the strip leaves that wall's face. Either is accepted; the plan never refuses.
+  - `TestFindJoinsFourWay`: four ends at one point (two crossing runs). The result is still `crowded_corner`.
+  - `TestFindJoinsThreeNoRun`: three ends at one point, no two in line. The result is still `crowded_corner`.
+- **Run:** `go test ./geometry -run 'TestFindJoinsSplitRun|TestFindJoinsFourWay|TestFindJoinsThreeNoRun' -count=1`. Before: `TestFindJoinsSplitRunT` gets `crowded_corner`. After: passes.
+- **Do:**
+  - In `findJoins`, at a point with exactly three ends where two run on in line (axes over 165°), make those two a straight run, and turn the third into a T candidate.
+  - Its end lies on the run's measured line, so trim it along its own axis to the run face it runs away from. That is the same snap as a T, but over a distance up to the run's thickness, not `joinTol`.
+  - Pick the through wall as the run wall whose face holds the partition's strip. Otherwise pick the earlier item. Let the existing refusal path turn a strip off the face into `unjoined`.
+- **Done when:** the Run command passes, and `make test` passes.
+- **Commit:** `feat(geometry): join a wall that starts where two walls run on in line (#102, #103)`
+
 ## Task 5: rooms found from the joined walls
 
 - **Files:** `geometry/spaces.go`, `geometry/spaces_test.go`, `geometry/plan.go`.
@@ -239,6 +256,10 @@ Run `builder:review` on the branch against `origin/main`, with the spec above an
 | Anti-goal: an opening moves | Task 1 (snap keeps offsets from end A), Task 3 |
 | Anti-goal: a room across a gap, or a silent miss | Task 5 `TestSpacesGap`, `TestSpacesOverlapGroup` |
 | Non-goal: room items not joined; `open_end` against them | Task 1 (`findJoins` sees wall items only) |
+
+## Changes during build
+
+- 2026-12-03, added Task 4b. Task 4 showed that three ends meeting with two in line are a crowded corner. An editor that joins end to end makes that shape wherever a partition starts on an outer wall, so no room would be found. Bonsai joins it as a path join.
 
 ## Lens findings
 
