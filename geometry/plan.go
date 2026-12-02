@@ -20,6 +20,9 @@ type Plan struct {
 	Rooms []PlanRoom
 	Slabs []PlanSlab
 	Roofs []PlanRoof
+	// FindJoins finds where wall items meet and snaps their ends; a wall item
+	// then states no Joins. Without it the plan builds exactly as stated.
+	FindJoins bool
 }
 
 // PlanWall is one wall item.
@@ -71,6 +74,9 @@ type Built struct {
 	Rooms []BuiltRoom
 	Slabs []BuiltSlab
 	Roofs []BuiltRoof
+	// Joins and Checks are set only when Plan.FindJoins is.
+	Joins  []FoundJoin
+	Checks []PlanCheck
 }
 
 // BuiltRoom is one room item's own quantities, under the item's ID.
@@ -138,6 +144,19 @@ func BuildPlan(p Plan) (Built, error) {
 		out  Built
 		errs []error
 	)
+	if p.FindJoins {
+		for _, it := range p.Walls {
+			if len(it.Joins) > 0 {
+				errs = append(errs, &ItemError{Item: it.ID, Err: errors.New("joins are found; do not state them")})
+			}
+		}
+		if errs != nil {
+			return Built{}, errors.Join(errs...)
+		}
+		snapped, corners, checks := findJoins(p.Walls)
+		out.Joins, out.Checks = foundJoins(p.Walls, corners, snapped), checks
+		p.Walls = snapped
+	}
 	addWall := func(id string, w Wall) {
 		w.Element.GlobalID = id
 		out.Walls = append(out.Walls, BuiltWall{ID: id, Wall: w})
