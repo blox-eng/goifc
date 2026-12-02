@@ -1,6 +1,7 @@
 package geometry
 
 import (
+	"errors"
 	"math"
 	"slices"
 )
@@ -304,4 +305,84 @@ func foundJoins(walls []PlanWall, corners []corner, snapped []PlanWall) []FoundJ
 		}
 	}
 	return out
+}
+
+// trimFound trims and strips p's walls, as trimJoins and stripJoins do, with
+// the found corners mitred. Each found join they refuse becomes an unjoined
+// check and is dropped: a T join leaves its wall's Joins and its end goes
+// back to where drawn has it; a corner leaves corners. A wall whose joins
+// leave it no length drops its later corner, else its last T join, as
+// too_short. It then runs again; each round drops at least one join, so it
+// ends. It changes p.Walls, which must be the caller's own, and returns the
+// corners kept, the trims and strips, the errors left and the checks.
+func trimFound(p Plan, failed map[string]bool, drawn []PlanWall, corners []corner) ([]corner, []trimmedWall, []strip, []error, []PlanCheck) {
+	index := make(map[string]int, len(p.Walls))
+	for i, w := range p.Walls {
+		index[w.ID] = i
+	}
+	var checks []PlanCheck
+	for {
+		// A T end gone back to its drawn point moves a wall's openings by up
+		// to joinTol, so a corner can fail again.
+		mitres, kept, unjoined := mitreCorners(p.Walls, corners)
+		corners, checks = kept, append(checks, unjoined...)
+		trims, joinErrs := trimJoins(p, failed, mitres)
+		strips, stripErrs := stripJoins(p, failed, trims)
+		var errs []error
+		dropT := map[int][]int{} // join indices to drop, by wall
+		dropC := map[int]bool{}  // indices into corners
+		dropJoin := func(i, k int, reason string) {
+			w := p.Walls[i]
+			j := w.Joins[k]
+			checks = append(checks, PlanCheck{Kind: CheckUnjoined, Reason: reason, Walls: []string{w.ID, j.Wall}, At: endPoint(w.Edge, j.End)})
+			dropT[i] = append(dropT[i], k)
+		}
+		for _, err := range append(joinErrs, stripErrs...) {
+			if je, ok := err.(*JoinError); ok {
+				dropJoin(index[je.Item], je.Join, string(je.Reason))
+				continue
+			}
+			ie, ok := err.(*ItemError)
+			if !ok || !errors.Is(ie.Err, errNoLength) {
+				errs = append(errs, err)
+				continue
+			}
+			i := index[ie.Item]
+			c := -1
+			for k := len(corners) - 1; k >= 0 && c < 0; k-- {
+				if corners[k].a == i || corners[k].b == i {
+					c = k
+				}
+			}
+			switch {
+			case c < 0:
+				dropJoin(i, len(p.Walls[i].Joins)-1, "too_short")
+			case !dropC[c]:
+				dropC[c] = true
+				a, b := p.Walls[corners[c].a], p.Walls[corners[c].b]
+				checks = append(checks, PlanCheck{Kind: CheckUnjoined, Reason: "too_short", Walls: []string{a.ID, b.ID}, At: endPoint(a.Edge, corners[c].endA)})
+			}
+		}
+		if len(dropT) == 0 && len(dropC) == 0 {
+			return corners, trims, strips, errs, checks
+		}
+		for i, ks := range dropT {
+			w := &p.Walls[i]
+			joins := slices.Clone(w.Joins)
+			slices.Sort(ks)
+			for _, k := range slices.Backward(slices.Compact(ks)) {
+				e := joins[k].End.index()
+				w.Edge[e] = drawn[i].Edge[e]
+				joins = slices.Delete(joins, k, k+1)
+			}
+			w.Joins = joins
+		}
+		kept = nil
+		for k, c := range corners {
+			if !dropC[k] {
+				kept = append(kept, c)
+			}
+		}
+		corners = kept
+	}
 }

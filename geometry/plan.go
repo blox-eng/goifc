@@ -128,7 +128,8 @@ func (e *ItemError) Unwrap() error { return e.Err }
 // area. A bad or repeated ID is refused alone, before anything is
 // built: one *ItemError per ID. Otherwise it returns every refusal at once
 // and no elements: an item's own refusal as an *ItemError, a refused join as
-// a *JoinError.
+// a *JoinError. A found join is never refused: it is left unbuilt, its ends
+// square, with an unjoined check.
 func BuildPlan(p Plan) (Built, error) {
 	if n := len(p.Walls) + len(p.Rooms) + len(p.Slabs) + len(p.Roofs); n > maxPlanItems {
 		return Built{}, fmt.Errorf("%d items, over the %d limit", n, maxPlanItems)
@@ -141,9 +142,10 @@ func BuildPlan(p Plan) (Built, error) {
 	}
 
 	var (
-		out    Built
-		errs   []error
-		mitres []wallMitres
+		out     Built
+		errs    []error
+		drawn   []PlanWall
+		corners []corner
 	)
 	if p.FindJoins {
 		for _, it := range p.Walls {
@@ -154,10 +156,9 @@ func BuildPlan(p Plan) (Built, error) {
 		if errs != nil {
 			return Built{}, errors.Join(errs...)
 		}
-		snapped, corners, checks := findJoins(p.Walls)
-		var unjoined []PlanCheck
-		mitres, corners, unjoined = mitreCorners(snapped, corners)
-		out.Joins, out.Checks = foundJoins(p.Walls, corners, snapped), append(checks, unjoined...)
+		snapped, found, checks := findJoins(p.Walls)
+		_, found, unjoined := mitreCorners(snapped, found)
+		drawn, corners, out.Checks = p.Walls, found, append(checks, unjoined...)
 		p.Walls = snapped
 	}
 	addWall := func(id string, w Wall) {
@@ -199,10 +200,40 @@ func BuildPlan(p Plan) (Built, error) {
 			errs = append(errs, &ItemError{Item: it.ID, Err: err})
 		}
 	}
-	trims, joinErrs := trimJoins(p, failed, mitres)
-	strips, stripErrs := stripJoins(p, failed, trims)
-	errs = append(errs, joinErrs...)
-	errs = append(errs, stripErrs...)
+	var (
+		trims    []trimmedWall
+		strips   []strip
+		trimErrs []error
+	)
+	if p.FindJoins {
+		var unjoined []PlanCheck
+		snapEdges := make([][2][2]float64, len(p.Walls))
+		for i, it := range p.Walls {
+			snapEdges[i] = it.Edge
+		}
+		corners, trims, strips, trimErrs, unjoined = trimFound(p, failed, drawn, corners)
+		out.Joins, out.Checks = foundJoins(drawn, corners, p.Walls), append(out.Checks, unjoined...)
+		// A wall whose T join was dropped is built again from its drawn end.
+		for i, it := range p.Walls {
+			if it.Edge == snapEdges[i] || failed[it.ID] {
+				continue
+			}
+			k := wallAt[i]
+			if err := buildPlanWall(it, func(id string, w Wall) {
+				w.Element.GlobalID = id
+				out.Walls[k] = BuiltWall{ID: id, Wall: w}
+				k++
+			}); err != nil {
+				trimErrs = append(trimErrs, &ItemError{Item: it.ID, Err: err})
+			}
+		}
+	} else {
+		var joinErrs, stripErrs []error
+		trims, joinErrs = trimJoins(p, failed, nil)
+		strips, stripErrs = stripJoins(p, failed, trims)
+		trimErrs = append(joinErrs, stripErrs...)
+	}
+	errs = append(errs, trimErrs...)
 	if errs != nil {
 		return Built{}, errors.Join(errs...)
 	}

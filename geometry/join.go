@@ -67,7 +67,14 @@ const (
 	// ReasonJoinsOverlap: the strip overlaps or touches an earlier strip on
 	// the same face.
 	ReasonJoinsOverlap JoinReason = "joins_overlap"
+	// reasonOpeningInJoint: an opening of the through wall overlaps or
+	// touches the strip. Only a found join is refused for it; it becomes a
+	// check, so it never leaves the package.
+	reasonOpeningInJoint JoinReason = "opening_in_joint"
 )
+
+// errNoLength refuses a wall whose trims and mitres leave a face no length.
+var errNoLength = errors.New("its joins leave the wall no length")
 
 // JoinError refuses one join of a partition: Join indexes its Joins.
 type JoinError struct {
@@ -396,7 +403,7 @@ func trimWall(it PlanWall, faces []face, m wallMitres) (trimmedWall, error) {
 	}
 	tw.span = m.apply(tw.span)
 	if tw.span.length < minDim || tw.span.otherEnd-tw.span.otherStart < minDim {
-		return tw, errors.New("its joins leave the wall no length")
+		return tw, errNoLength
 	}
 	u := newWallFrame(it.Edge[0], it.Edge[1], it.Side).u
 	shift := (tw.edge[0][0]-it.Edge[0][0])*u[0] + (tw.edge[0][1]-it.Edge[0][1])*u[1]
@@ -467,7 +474,8 @@ func joinStrip(it PlanWall, tw trimmedWall, j Join, f face) strip {
 // stripJoins computes the strip of every join of every trimmed partition and
 // runs checks 5 and 6 on it against the trimmed faces, in plan and join
 // order. It then checks each through wall's openings against the strips that
-// passed. It returns those strips and every refusal. A through wall stops
+// passed; with FindJoins, a strip an opening reaches is refused instead, as
+// its join. It returns those strips and every refusal. A through wall stops
 // taking strips once its openings and strips pass maxOpenings, which bounds
 // each overlap check by maxOpenings; checkStrips then refuses it.
 func stripJoins(p Plan, failed map[string]bool, trims []trimmedWall) ([]strip, []error) {
@@ -501,6 +509,13 @@ func stripJoins(p Plan, failed map[string]bool, trims []trimmedWall) ([]strip, [
 			if s.lo < f.start+minDim || s.hi > f.end-minDim || s.top-s.bottom < minDim {
 				errs = append(errs, &JoinError{Item: it.ID, Join: k, Reason: ReasonOffWall})
 				continue
+			}
+			if p.FindJoins {
+				_, _, ops := x.openings(f.wall)
+				if slices.ContainsFunc(ops, func(o Opening) bool { return openingInStrip(o, s) }) {
+					errs = append(errs, &JoinError{Item: it.ID, Join: k, Reason: reasonOpeningInJoint})
+					continue
+				}
 			}
 			n, seen := used[f.wall]
 			if !seen {

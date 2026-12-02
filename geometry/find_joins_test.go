@@ -205,3 +205,160 @@ func TestFindJoinsLoopSnapsBothEnds(t *testing.T) {
 		t.Fatalf("d = %v, want (0, 3) to (0, 0)", got)
 	}
 }
+
+// fjUnjoined returns the unjoined checks of got.
+func fjUnjoined(got Built) []PlanCheck {
+	var out []PlanCheck
+	for _, c := range got.Checks {
+		if c.Kind == CheckUnjoined {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// fjSquare checks that the built wall i of got is w built alone, square.
+func fjSquare(t *testing.T, got Built, i int, w PlanWall) {
+	t.Helper()
+	want, err := BuildWall(w.Edge, w.Base, w.Height, w.Thickness, w.Side, w.Openings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want.Element.GlobalID = w.ID
+	if !reflect.DeepEqual(got.Walls[i].Wall, want) {
+		t.Fatalf("wall %s is not built square from its drawn edge", w.ID)
+	}
+}
+
+func TestFoundTMatchesExplicit(t *testing.T) {
+	x := PlanWall{ID: "x", Edge: [2][2]float64{{0, 0}, {12, 0}}, Height: 2.5, Thickness: 0.367, Side: SideRight}
+	p := fjWall("p", [2]float64{6, 0.367}, [2]float64{6, 5})
+	p.Thickness = 0.15
+	found := fjBuild(t, x, p)
+	p.Joins = []Join{{EndA, "x"}}
+	explicit, err := BuildPlan(Plan{Walls: []PlanWall{x, p}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 2 {
+		if g, w := found.Walls[i].Wall.Quantities, explicit.Walls[i].Wall.Quantities; g != w {
+			t.Fatalf("wall %d: found %+v, explicit %+v", i, g, w)
+		}
+	}
+	if len(fjUnjoined(found)) != 0 {
+		t.Fatalf("checks %+v", found.Checks)
+	}
+}
+
+func TestFoundJoinDoorInCorner(t *testing.T) {
+	a, b := cnInward()
+	// The door's far side, 3.9, lies past where a's far face ends at the
+	// mitre, 3.8.
+	a.Openings = []Opening{{Offset: 3, Width: 0.9, Height: 2.1}}
+	got := fjBuild(t, a, b)
+	c := fjUnjoined(got)
+	if len(c) != 1 || c[0].Reason != "opening_in_joint" || !reflect.DeepEqual(c[0].Walls, []string{"a", "b"}) || c[0].At != [2]float64{4, 0} {
+		t.Fatalf("unjoined checks %+v", c)
+	}
+	if got.Joins != nil {
+		t.Fatalf("joins %+v", got.Joins)
+	}
+	fjSquare(t, got, 0, a)
+	fjSquare(t, got, 1, b)
+}
+
+// fjThrough is a wall along y = 0 whose body lies in y ∈ [0, 0.2].
+func fjThrough() PlanWall {
+	w := fjWall("w", [2]float64{0, 0}, [2]float64{8, 0})
+	w.Side = SideRight
+	return w
+}
+
+func TestFoundTDoorUnderPartition(t *testing.T) {
+	w := fjThrough()
+	w.Openings = []Opening{{Offset: 3.9, Width: 0.9, Height: 2.1}}
+	p := fjWall("p", [2]float64{4, 0.2015}, [2]float64{4, 3})
+	got := fjBuild(t, w, p)
+	c := fjUnjoined(got)
+	if len(c) != 1 || c[0].Reason != "opening_in_joint" || !reflect.DeepEqual(c[0].Walls, []string{"p", "w"}) {
+		t.Fatalf("unjoined checks %+v", c)
+	}
+	if got.Joins != nil {
+		t.Fatalf("joins %+v", got.Joins)
+	}
+	fjSquare(t, got, 0, w)
+	fjSquare(t, got, 1, p)
+}
+
+func TestFoundJoinsOverlap(t *testing.T) {
+	w := fjThrough()
+	p := fjWall("p", [2]float64{4, 0.2}, [2]float64{4, 3})
+	q := fjWall("q", [2]float64{4.001, 0.2}, [2]float64{4.001, 3})
+	got := fjBuild(t, w, p, q)
+	c := fjUnjoined(got)
+	if len(c) != 1 || c[0].Reason != "joins_overlap" || !reflect.DeepEqual(c[0].Walls, []string{"q", "w"}) {
+		t.Fatalf("unjoined checks %+v", c)
+	}
+	if want := []FoundJoin{{"p", EndA, "w", "path"}}; !reflect.DeepEqual(got.Joins, want) {
+		t.Fatalf("joins %+v, want %+v", got.Joins, want)
+	}
+	fjSquare(t, got, 2, q)
+}
+
+func TestFoundJoinRetryEnds(t *testing.T) {
+	walls := []PlanWall{fjThrough()}
+	for k := range 20 {
+		x := 1 + 0.2*float64(k)
+		walls = append(walls, fjWall(string(rune('a'+k)), [2]float64{x, 0.2}, [2]float64{x, 3}))
+	}
+	got := fjBuild(t, walls...)
+	c := fjUnjoined(got)
+	if len(c) == 0 || len(got.Joins)+len(c) != 20 {
+		t.Fatalf("%d joins, %d unjoined checks, want 20 in all and some refused", len(got.Joins), len(c))
+	}
+	seen := map[string]bool{}
+	for _, j := range got.Joins {
+		seen[j.Wall] = true
+	}
+	for _, x := range c {
+		if x.Reason != "joins_overlap" || seen[x.Walls[0]] {
+			t.Fatalf("check %+v", x)
+		}
+		seen[x.Walls[0]] = true
+	}
+}
+
+// TestFoundTOnMitre: p lands on a's far face where the mitre of the corner
+// with b has cut it away, past 3.8.
+func TestFoundTOnMitre(t *testing.T) {
+	a, b := cnInward()
+	p := fjWall("p", [2]float64{3.9, 0.2}, [2]float64{3.9, 2})
+	p.Thickness = 0.05
+	got := fjBuild(t, a, b, p)
+	c := fjUnjoined(got)
+	if len(c) != 1 || c[0].Reason != "off_wall" || !reflect.DeepEqual(c[0].Walls, []string{"p", "a"}) {
+		t.Fatalf("unjoined checks %+v", c)
+	}
+	if len(got.Joins) != 2 {
+		t.Fatalf("joins %+v, want the corner's two", got.Joins)
+	}
+	fjSquare(t, got, 2, p)
+}
+
+// TestFoundJoinTooShort: b, 0.3 m long, has 0.2 m walls inward at both
+// ends, so its two mitres leave its far face no length; the later corner
+// goes.
+func TestFoundJoinTooShort(t *testing.T) {
+	c1 := cnWall("c1", [2]float64{0, 3}, [2]float64{0, 0})
+	b := cnWall("b", [2]float64{0, 0}, [2]float64{0.3, 0})
+	c2 := cnWall("c2", [2]float64{0.3, 0}, [2]float64{0.3, 3})
+	got := fjBuild(t, c1, b, c2)
+	c := fjUnjoined(got)
+	if len(c) != 1 || c[0].Reason != "too_short" || !reflect.DeepEqual(c[0].Walls, []string{"b", "c2"}) || c[0].At != [2]float64{0.3, 0} {
+		t.Fatalf("unjoined checks %+v", c)
+	}
+	if want := []FoundJoin{{"c1", EndB, "b", "start"}, {"b", EndA, "c1", "end"}}; !reflect.DeepEqual(got.Joins, want) {
+		t.Fatalf("joins %+v, want %+v", got.Joins, want)
+	}
+	fjSquare(t, got, 2, c2)
+}

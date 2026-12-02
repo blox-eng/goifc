@@ -90,6 +90,9 @@ func TestCornerInward(t *testing.T) {
 	if g := got.Walls[0].Wall.Quantities.MeasuredGross; math.Abs(g-10) > 1e-12 {
 		t.Fatalf("a's measured gross %v, want 10", g)
 	}
+	if g, want := got.Walls[0].Wall.Quantities.OtherGross, 3.8*2.5; math.Abs(g-want) > 1e-9 {
+		t.Fatalf("a's other gross %v, want %v", g, want)
+	}
 	cnTiles(t, cnFootprints(t, got.Walls, 1), cnL(0.2))
 }
 

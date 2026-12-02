@@ -5,7 +5,8 @@ import "math"
 // cornerError is why a found corner cannot be mitred: "sides_disagree" when
 // one wall grows into the corner and the other away from it, "too_sharp"
 // when the mitre point lies more than maxMitre thicknesses of the thinner
-// wall from the corner.
+// wall from the corner, "opening_in_joint" when an opening reaches into the
+// part the mitre cuts away.
 type cornerError struct{ Reason string }
 
 func (e *cornerError) Error() string { return "the corner cannot be mitred: " + e.Reason }
@@ -84,9 +85,23 @@ func (m wallMitres) apply(span wallSpan) wallSpan {
 	return span
 }
 
+// openingInMitre reports whether an opening of w reaches into the part of
+// its far face that the mitre span cuts away, as checkOpenings would refuse
+// it.
+func openingInMitre(w PlanWall, span wallSpan) bool {
+	t := totalThickness(w.Thickness, w.Layers)
+	for _, o := range w.Openings {
+		if outsideAtDepth(span, t, o) {
+			return true
+		}
+	}
+	return false
+}
+
 // mitreCorners mitres each corner in order. It returns each wall's mitres,
 // the corners it built, and an unjoined check for each corner it could not
-// build, whose ends stay square.
+// build, whose ends stay square: one that cannot be mitred, or that an
+// opening reaches into.
 func mitreCorners(walls []PlanWall, corners []corner) ([]wallMitres, []corner, []PlanCheck) {
 	mitres := make([]wallMitres, len(walls))
 	var (
@@ -96,6 +111,9 @@ func mitreCorners(walls []PlanWall, corners []corner) ([]wallMitres, []corner, [
 	for _, c := range corners {
 		a, b := walls[c.a], walls[c.b]
 		sa, sb, err := mitreCorner(a, b, c.endA, c.endB)
+		if err == nil && (openingInMitre(a, sa) || openingInMitre(b, sb)) {
+			err = &cornerError{Reason: "opening_in_joint"}
+		}
 		if err != nil {
 			checks = append(checks, PlanCheck{
 				Kind: CheckUnjoined, Reason: err.(*cornerError).Reason,
