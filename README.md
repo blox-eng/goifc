@@ -134,6 +134,38 @@ implementation's on a public IFC corpus, and the fallback rate per model is
 published in
 [coverage](https://docs.goifc.org/latest/coverage/).
 
+## Loose walls
+
+Set `Plan.FindJoins` and `BuildPlan` finds where wall items meet, so you draw
+walls and state no `Joins`. Two ends within 2 mm of each other are one point.
+Corners mitre. A wall that ends on another wall's face butts against it as a
+T-junction; a third wall that starts where two walls run on in line joins them
+as a T too. Ends that run on in a straight line, and walls on different
+storeys (height ranges that overlap by 2 mm or less), join nothing, and walls
+of 2 mm or less are skipped.
+
+`Built.Joins` lists what was found. `Built.Spaces` lists the rooms the walls
+enclose: each is a hole in the footprints of a joined group of walls, with the
+walls that bound it, its outline and `RoomQuantities`. A space's `Area` is net
+of the partitions standing in it, `Perimeter` runs round them, and `Volume` is
+`Area` times the lowest wall top less the highest wall base.
+
+Anything that looks wrong comes back in `Built.Checks`. A check never makes
+`BuildPlan` fail, and a join that is found but cannot be built is a check; only
+the plan-size limits still refuse.
+
+| Kind | Meaning |
+|---|---|
+| `open_end` | A wall end meets no wall. `Gap` is the distance to the nearest wall within 0.5 m, else 0. |
+| `overlap` | Two walls cover more than 1 cm² of the same ground at overlapping heights. |
+| `unjoined` | A found join that could not be built. `Reason` is `sides_disagree`, `too_sharp`, `off_wall`, `joins_overlap`, `too_shallow`, `not_on_face`, `opening_in_joint`, `too_short` or `too_many_joins`. |
+| `crowded_corner` | Three or more wall ends meet at one point. |
+| `sliver` | A gap between walls under 0.1 m², too small to be a room. |
+| `open_ring` | A room outline that does not close. Not expected; report it. |
+
+In the browser, send `"findJoins": true`; the answer then always carries
+`joins`, `spaces` and `checks`, each `[]` when empty.
+
 ## How it compares
 
 Benchmarked against IfcOpenShell and web-ifc on seven models from 0.1 to 56 MB,

@@ -18,6 +18,10 @@ minor versions, as the README states. Releases before v0.2.0 predate this file.
 
 ## Unreleased
 
+### Added
+
+- **Joined walls.** `BuildPlan` can join loose walls: corners mitre, T-junctions butt, the rooms they enclose come back with their area, perimeter and volume, and open ends, overlaps and joins it cannot build come back as checks. (#102, #103)
+
 ## v0.24.1 — 2026-11-25
 
 ### Fixed
