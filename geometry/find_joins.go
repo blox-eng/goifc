@@ -31,6 +31,7 @@ const (
 	CheckUnjoined      = "unjoined"       // a found join that could not be built
 	CheckCrowdedCorner = "crowded_corner" // three or more ends at one point
 	CheckSliver        = "sliver"         // a gap too small to be a room
+	CheckOpenRing      = "open_ring"      // a room boundary that did not close; not expected
 )
 
 // PlanCheck is something about a plan that looks wrong but does not stop it

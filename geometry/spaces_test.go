@@ -181,8 +181,8 @@ func TestSpacesGap(t *testing.T) {
 		t.Fatalf("spaces %+v", got.Spaces)
 	}
 	open := spChecks(got, CheckOpenEnd)
-	if len(open) == 0 {
-		t.Fatalf("checks %+v", got.Checks)
+	if len(open) != 2 {
+		t.Fatalf("open ends %+v", open)
 	}
 	for _, c := range open {
 		if c.Walls[0] != "w1" && c.Walls[0] != "w4" {
@@ -315,4 +315,50 @@ func TestSpacesRotated(t *testing.T) {
 	sort.Float64s(areas)
 	spNear(t, "smaller Area", areas[0], 1.8*3)
 	spNear(t, "larger Area", areas[1], 6)
+}
+
+func TestSpacesOverlapOtherGroup(t *testing.T) {
+	// f joins nothing and crosses w1: the box's own union holds no overlap.
+	walls := append(spBox("w", 0), fjWall("f", [2]float64{2, -1}, [2]float64{2, 1}))
+	got := fjBuild(t, walls...)
+	if len(got.Spaces) != 1 {
+		t.Fatalf("spaces %+v checks %+v", got.Spaces, got.Checks)
+	}
+	spNear(t, "Area", got.Spaces[0].Quantities.Area, 12)
+	if ov := spChecks(got, CheckOverlap); len(ov) != 1 {
+		t.Fatalf("overlaps %+v", ov)
+	}
+}
+
+func TestSpacesManyRooms(t *testing.T) {
+	// Columns run the full height; each row wall T-joins the columns on
+	// either side, so every column between two rooms bounds both.
+	const cols, rows = 180, 10
+	var walls []PlanWall
+	for c := 0; c <= cols; c++ {
+		x := float64(c) * 4
+		walls = append(walls, fjWall(fmt.Sprintf("c%d", c), [2]float64{x, -0.4}, [2]float64{x, rows*3 + 0.4}))
+	}
+	for r := 0; r <= rows; r++ {
+		for c := 0; c < cols; c++ {
+			x, y := float64(c)*4, float64(r)*3
+			walls = append(walls, fjWall(fmt.Sprintf("r%d_%d", r, c), [2]float64{x + 0.2, y}, [2]float64{x + 4, y}))
+		}
+	}
+	start := time.Now()
+	got, err := BuildPlan(Plan{Walls: walls, FindJoins: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("built %d walls in %v", len(walls), d)
+	}
+	if len(got.Spaces) != rows*cols {
+		t.Fatalf("%d spaces, want %d", len(got.Spaces), rows*cols)
+	}
+	for _, s := range got.Spaces {
+		if math.Abs(s.Quantities.Area-3.8*2.8) > 1e-9 {
+			t.Fatalf("%s: area %v", s.ID, s.Quantities.Area)
+		}
+	}
 }

@@ -17,8 +17,10 @@ type ringSeg struct {
 // point, and an edge is split at every point lying on it within joinTol, so
 // two polygons sharing part of an edge cancel along it. The outer boundary
 // comes out counter-clockwise, holes clockwise. At a point where rings meet,
-// the walk takes the most clockwise turn, so rings that touch stay apart.
-func unionRings(polys [][][2]float64) [][]ringSeg {
+// the walk takes the most clockwise turn, so holes that touch stay apart.
+// open holds any walk that did not close; touching footprints leave none,
+// so one is not expected.
+func unionRings(polys [][][2]float64) (rings, open [][]ringSeg) {
 	pts, ids := mergePoints(polys)
 	byX := make([]int, len(pts))
 	for i := range byX {
@@ -62,7 +64,6 @@ func unionRings(polys [][][2]float64) [][]ringSeg {
 	}
 
 	used := make([]bool, len(kept))
-	var rings [][]ringSeg
 	for start := range kept {
 		if used[start] {
 			continue
@@ -85,19 +86,21 @@ func unionRings(polys [][][2]float64) [][]ringSeg {
 				}
 			}
 			if next == -1 || next == start {
-				if next == start {
-					ring := make([]ringSeg, len(walk))
-					for i, w := range walk {
-						ring[i] = ringSeg{pts[kept[w].a], pts[kept[w].b], kept[w].poly}
-					}
-					rings = append(rings, ring)
+				ring := make([]ringSeg, len(walk))
+				for i, w := range walk {
+					ring[i] = ringSeg{pts[kept[w].a], pts[kept[w].b], kept[w].poly}
 				}
-				break // an open chain is float damage: no ring is invented from it
+				if next == start {
+					rings = append(rings, ring)
+				} else {
+					open = append(open, ring)
+				}
+				break
 			}
 			cur = next
 		}
 	}
-	return rings
+	return rings, open
 }
 
 // mergePoints gives every polygon vertex the index of the first point within

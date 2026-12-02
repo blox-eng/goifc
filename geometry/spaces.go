@@ -132,7 +132,8 @@ const minSpaceArea = 0.1
 // union of each group's footprints, where joins connect a group. A group with
 // an overlap check finds none. built holds each wall's edge, span and
 // openings as built, fps its footprint. A hole under minSpaceArea is a
-// sliver check instead.
+// sliver check instead, and a boundary that does not close is an open_ring
+// check.
 func findSpaces(walls []PlanWall, built []trimmedWall, fps [][][2]float64, joins []FoundJoin, checks []PlanCheck) ([]BuiltSpace, []PlanCheck) {
 	index := make(map[string]int, len(walls))
 	parent := make([]int, len(walls))
@@ -149,12 +150,12 @@ func findSpaces(walls []PlanWall, built []trimmedWall, fps [][][2]float64, joins
 	for _, j := range joins {
 		parent[root(index[j.Wall])] = root(index[j.To])
 	}
+	// Only an overlap inside a group breaks its union; a wall of another
+	// group crossing it does not.
 	overlapped := map[int]bool{}
 	for _, c := range checks {
-		if c.Kind == CheckOverlap {
-			for _, id := range c.Walls {
-				overlapped[root(index[id])] = true
-			}
+		if c.Kind == CheckOverlap && root(index[c.Walls[0]]) == root(index[c.Walls[1]]) {
+			overlapped[root(index[c.Walls[0]])] = true
 		}
 	}
 	var groups [][]int
@@ -180,19 +181,16 @@ func findSpaces(walls []PlanWall, built []trimmedWall, fps [][][2]float64, joins
 		for k, i := range members {
 			polys[k] = fps[i]
 		}
-		for _, ring := range unionRings(polys) {
+		rings, open := unionRings(polys)
+		for _, chain := range open {
+			slivers = append(slivers, PlanCheck{Kind: CheckOpenRing, Walls: ringWalls(walls, members, chain), At: chain[0].a})
+		}
+		for _, ring := range rings {
 			ring = asHole(ring)
 			if ring == nil {
 				continue
 			}
-			var ids []string
-			seen := map[int]bool{}
-			for _, s := range ring {
-				if i := members[s.poly]; !seen[i] {
-					seen[i] = true
-					ids = append(ids, walls[i].ID)
-				}
-			}
+			ids := ringWalls(walls, members, ring)
 			outline := ringOutline(ring)
 			area := signedArea(outline)
 			if area < minSpaceArea {
@@ -207,6 +205,19 @@ func findSpaces(walls []PlanWall, built []trimmedWall, fps [][][2]float64, joins
 		spaces[i].ID = fmt.Sprintf("s%d", i+1)
 	}
 	return spaces, slivers
+}
+
+// ringWalls are the IDs of the walls along ring, each once, in ring order.
+func ringWalls(walls []PlanWall, members []int, ring []ringSeg) []string {
+	var ids []string
+	seen := map[int]bool{}
+	for _, s := range ring {
+		if i := members[s.poly]; !seen[i] {
+			seen[i] = true
+			ids = append(ids, walls[i].ID)
+		}
+	}
+	return ids
 }
 
 // asHole turns a clockwise ring counter-clockwise, starting at its

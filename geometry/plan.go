@@ -87,9 +87,11 @@ type BuiltRoom struct {
 }
 
 // BuiltSpace is a room found from joined walls: Walls are the wall items
-// whose faces bound it, in ring order from Outline's first point, its
-// lowest-leftmost. Outline is counter-clockwise. The area is net of the
-// partitions that stand in it.
+// whose footprints bound it, in ring order from Outline's first point, its
+// lowest-leftmost. Outline is counter-clockwise. Its quantities are not a
+// room item's: Area is net of the partitions that stand in it, Perimeter runs
+// round them, NetPerimeter is Perimeter less the doors (sill 0) on the ring,
+// and Volume is Area × the lowest top less the highest base of its walls.
 type BuiltSpace struct {
 	ID         string
 	Walls      []string
@@ -98,7 +100,8 @@ type BuiltSpace struct {
 }
 
 // RoomQuantities measure the floor inside a room's walls, on the room side.
-// The area is gross: a partition standing in the room does not come off it.
+// For a room item the area is gross: a partition standing in the room does
+// not come off it. A BuiltSpace measures its own way.
 type RoomQuantities struct {
 	Area         float64 // m²
 	Perimeter    float64 // m, along the walls' room-side faces
