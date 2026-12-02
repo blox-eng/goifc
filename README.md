@@ -145,10 +145,11 @@ storeys (height ranges that overlap by 2 mm or less), join nothing, and walls
 of 2 mm or less are skipped.
 
 `Built.Joins` lists what was found. `Built.Spaces` lists the rooms the walls
-enclose: each is a hole in the footprints of a joined group of walls, with the
-walls that bound it, its outline and `RoomQuantities`. A space's `Area` is net
-of the partitions standing in it, `Perimeter` runs round them, and `Volume` is
-`Area` times the lowest wall top less the highest wall base.
+enclose: each is a hole in the footprints of a group of walls that join or
+run on in line, with the walls that bound it, its outline and
+`RoomQuantities`. A space's `Area` is net of the partitions standing in it,
+`Perimeter` runs round them, and `Volume` is `Area` times the lowest wall top
+less the highest wall base.
 
 Anything that looks wrong comes back in `Built.Checks`. A check never makes
 `BuildPlan` fail, and a join that is found but cannot be built is a check; only
@@ -157,7 +158,7 @@ the plan-size limits still refuse.
 | Kind | Meaning |
 |---|---|
 | `open_end` | A wall end meets no wall. `Gap` is the distance to the nearest wall within 0.5 m, else 0. |
-| `overlap` | Two walls cover more than 1 cm² of the same ground at overlapping heights. |
+| `overlap` | Two walls cover more than 1 cm² of the same ground at overlapping heights. The first 1 000 are listed; past them one more, with `Reason` `more_not_listed`, names the next pair, and the plan finds no spaces. |
 | `unjoined` | A found join that could not be built. `Reason` is `sides_disagree`, `too_sharp`, `off_wall`, `joins_overlap`, `too_shallow`, `not_on_face`, `opening_in_joint`, `too_short` or `too_many_joins`. |
 | `crowded_corner` | Three or more wall ends meet at one point. |
 | `sliver` | A gap between walls under 0.1 m², too small to be a room. |

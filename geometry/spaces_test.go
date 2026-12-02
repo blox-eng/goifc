@@ -435,3 +435,47 @@ func TestSpacesSplitRunRotatedStoreys(t *testing.T) {
 		}
 	}
 }
+
+func TestOverlapCapped(t *testing.T) {
+	// 1 500 walls cross at the origin: every pair overlaps.
+	const n = 1500
+	var walls []PlanWall
+	for k := range n {
+		a := math.Pi * float64(k) / n
+		d := [2]float64{5 * math.Cos(a), 5 * math.Sin(a)}
+		w := fjWall(fmt.Sprintf("w%d", k), [2]float64{-d[0], -d[1]}, d)
+		w.Thickness = 0.1
+		walls = append(walls, w)
+	}
+	// A box far away: with overlaps not all listed, no room is found.
+	for _, w := range spBox("box", 0) {
+		for k := range w.Edge {
+			w.Edge[k][0] += 100
+		}
+		walls = append(walls, w)
+	}
+	start := time.Now()
+	got, err := BuildPlan(Plan{Walls: walls, FindJoins: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("built %d walls in %v", n, d)
+	}
+	ov := ovChecks(got)
+	if len(ov) != maxOverlapChecks+1 {
+		t.Fatalf("%d overlap checks, want %d", len(ov), maxOverlapChecks+1)
+	}
+	for k, c := range ov[:maxOverlapChecks] {
+		if want := []string{"w0", fmt.Sprintf("w%d", k+1)}; c.Reason != "" || !reflect.DeepEqual(c.Walls, want) {
+			t.Fatalf("overlap %d is %+v, want %v", k, c, want)
+		}
+	}
+	last := ov[maxOverlapChecks]
+	if last.Reason != "more_not_listed" || !reflect.DeepEqual(last.Walls, []string{"w0", fmt.Sprintf("w%d", maxOverlapChecks+1)}) {
+		t.Fatalf("last overlap %+v", last)
+	}
+	if got.Spaces != nil {
+		t.Fatalf("spaces %+v", got.Spaces)
+	}
+}

@@ -181,7 +181,8 @@ Approach 1 follows it: joins as data, bodies from the joins, rooms as holes.
 ### Rooms
 
 - Union the plan footprints of the joined walls (after the mitres), per
-  group of walls connected by joins. Each hole in a union is a room. So a
+  group of walls connected by joins or by ends that run on in line (a
+  straight run drawn in pieces). Each hole in a union is a room. So a
   basement and the floor above give separate rooms.
 - A hole smaller than 0.1 m² is not a room. It is a `sliver` check (a gap
   between two walls that the tolerance did not close).
@@ -209,7 +210,7 @@ in the order they are found:
 | Kind | When |
 |---|---|
 | `open_end` | A wall end joins nothing. `Gap` is the distance to the nearest other wall within 0.5 m, else 0. |
-| `overlap` | Two joined bodies overlap in plan by more than 1 cm², with overlapping heights. |
+| `overlap` | Two joined bodies overlap in plan by more than 1 cm², with overlapping heights. At most 1 000 are listed, in wall order; past them one more, with `Reason` `more_not_listed`, names the next pair and `At` its overlap, and the plan finds no rooms. |
 | `unjoined` | A found join that cannot be built. `Reason` is one of `sides_disagree`, `too_sharp`, `off_wall`, `joins_overlap`, `too_shallow`, `not_on_face`, `opening_in_joint`, `too_short`, `too_many_joins`. |
 | `crowded_corner` | Three or more wall ends meet at one point. |
 | `sliver` | A hole in the union under 0.1 m². |

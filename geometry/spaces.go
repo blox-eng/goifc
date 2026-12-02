@@ -3,11 +3,15 @@ package geometry
 import (
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 )
 
 // overlapArea is the plan area, in m², above which two walls overlap.
 const overlapArea = 1e-4
+
+// maxOverlapChecks is how many overlap checks one plan lists.
+const maxOverlapChecks = 1000
 
 // footprint is a wall's plan outline, counter-clockwise: the measured face
 // over [0, length] and the far face over [otherStart, otherEnd] a total
@@ -27,7 +31,10 @@ func footprint(it PlanWall, edge [2][2]float64, span wallSpan) [][2]float64 {
 }
 
 // wallOverlaps reports each pair of walls whose bodies share more than overlapArea
-// of plan while their heights overlap. fps are the walls' footprints.
+// of plan while their heights overlap, in wall order. fps are the walls'
+// footprints. It lists the first maxOverlapChecks pairs; past them, one more
+// check with Reason more_not_listed names the next pair, and the pairs after
+// it are not clipped.
 func wallOverlaps(walls []PlanWall, fps [][][2]float64) []PlanCheck {
 	type box struct{ minX, maxX, minY, maxY float64 }
 	boxes := make([]box, len(walls))
@@ -46,7 +53,24 @@ func wallOverlaps(walls []PlanWall, fps [][][2]float64) []PlanCheck {
 		i, j int
 		at   [2]float64
 	}
+	before := func(a, b hit) bool { return a.i < b.i || a.i == b.i && a.j < b.j }
+	const keep = maxOverlapChecks + 1
 	var hits []hit
+	// Once full, last is the keep-th hit in wall order: a pair after it
+	// cannot be listed, so it is not clipped.
+	var (
+		last hit
+		full bool
+	)
+	prune := func() {
+		sort.Slice(hits, func(a, b int) bool { return before(hits[a], hits[b]) })
+		if len(hits) > keep {
+			hits = hits[:keep]
+		}
+		if full = len(hits) == keep; full {
+			last = hits[keep-1]
+		}
+	}
 	var active []int
 	for _, j := range order {
 		kept := active[:0]
@@ -64,23 +88,29 @@ func wallOverlaps(walls []PlanWall, fps [][][2]float64) []PlanCheck {
 			if math.Min(a.Base+a.Height, b.Base+b.Height)-math.Max(a.Base, b.Base) <= joinTol {
 				continue
 			}
+			h := hit{i: min(i, j), j: max(i, j)}
+			if full && !before(h, last) {
+				continue
+			}
 			common := clipConvex(fps[i], fps[j])
 			if len(common) < 3 || math.Abs(signedArea(common)) <= overlapArea {
 				continue
 			}
-			lo, hi := min(i, j), max(i, j)
-			hits = append(hits, hit{lo, hi, centroid(common)})
+			h.at = centroid(common)
+			hits = append(hits, h)
+			if len(hits) >= 4*keep {
+				prune()
+			}
 		}
 	}
-	sort.Slice(hits, func(a, b int) bool {
-		if hits[a].i != hits[b].i {
-			return hits[a].i < hits[b].i
-		}
-		return hits[a].j < hits[b].j
-	})
+	prune()
 	var out []PlanCheck
-	for _, h := range hits {
-		out = append(out, PlanCheck{Kind: CheckOverlap, Walls: []string{walls[h.i].ID, walls[h.j].ID}, At: h.at})
+	for k, h := range hits {
+		c := PlanCheck{Kind: CheckOverlap, Walls: []string{walls[h.i].ID, walls[h.j].ID}, At: h.at}
+		if k == maxOverlapChecks {
+			c.Reason = "more_not_listed"
+		}
+		out = append(out, c)
 	}
 	return out
 }
@@ -131,11 +161,15 @@ const minSpaceArea = 0.1
 // findSpaces finds the rooms that joined walls enclose: the holes in the
 // union of each group's footprints, where joins and runs (walls that meet in
 // line) connect a group. A group with
-// an overlap check finds none. built holds each wall's edge, span and
+// an overlap check finds none, and a plan whose overlaps are not all listed
+// finds none at all. built holds each wall's edge, span and
 // openings as built, fps its footprint. A hole under minSpaceArea is a
 // sliver check instead, and a boundary that does not close is an open_ring
 // check.
 func findSpaces(walls []PlanWall, built []trimmedWall, fps [][][2]float64, joins []FoundJoin, runs [][2]int, checks []PlanCheck) ([]BuiltSpace, []PlanCheck) {
+	if slices.ContainsFunc(checks, func(c PlanCheck) bool { return c.Kind == CheckOverlap && c.Reason == "more_not_listed" }) {
+		return nil, nil
+	}
 	index := make(map[string]int, len(walls))
 	parent := make([]int, len(walls))
 	for i, it := range walls {

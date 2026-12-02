@@ -213,10 +213,12 @@ func findJoins(walls []PlanWall) (snapped []PlanWall, corners []corner, checks [
 	}
 
 	faces := make([][2]face, n)
+	boxes := make([]faceBox, n)
 	for i, w := range snapped {
 		if usable[i] {
 			l := math.Hypot(w.Edge[1][0]-w.Edge[0][0], w.Edge[1][1]-w.Edge[0][1])
 			faces[i] = wallFaces(w.ID, w.Edge[0], w.Edge[1], w.Base, w.Height, totalThickness(w.Thickness, w.Layers), w.Side, wallSpan{l, 0, l})
+			boxes[i] = boxOfFaces(faces[i])
 		}
 	}
 
@@ -250,7 +252,7 @@ func findJoins(walls []PlanWall) (snapped []PlanWall, corners []corner, checks [
 			if state[i][e.index()] != endOpen {
 				continue
 			}
-			if j, p, ok := findT(snapped, faces, usable, overlaps, i, e); ok {
+			if j, p, ok := findT(snapped, faces, boxes, usable, overlaps, i, e); ok {
 				snapped[i].Edge[e.index()] = p
 				snapped[i].Joins = append(snapped[i].Joins, Join{End: e, Wall: walls[j].ID})
 				state[i][e.index()] = endT
@@ -268,7 +270,7 @@ func findJoins(walls []PlanWall) (snapped []PlanWall, corners []corner, checks [
 			case endOpen:
 				checks = append(checks, PlanCheck{
 					Kind: CheckOpenEnd, Reason: "this end meets no wall",
-					Walls: []string{w.ID}, At: point(i, e), Gap: openEndGap(walls, faces, usable, overlaps, i, e),
+					Walls: []string{w.ID}, At: point(i, e), Gap: openEndGap(walls, faces, boxes, usable, overlaps, i, e),
 				})
 			case endCrowded:
 				members := append([]ref{{i, e}}, crowded[i][e.index()]...)
@@ -357,9 +359,37 @@ func keepOpenings(w PlanWall, a [2]float64) []Opening {
 	return ops
 }
 
+// faceBox bounds a wall's two face segments in plan.
+type faceBox struct{ minX, maxX, minY, maxY float64 }
+
+// faceEnds are the ends of face f's segment in plan.
+func faceEnds(f face) (a, b [2]float64) {
+	at := func(s float64) [2]float64 {
+		return [2]float64{f.origin[0] + f.frame.u[0]*s + f.frame.g[0]*f.offset, f.origin[1] + f.frame.u[1]*s + f.frame.g[1]*f.offset}
+	}
+	return at(f.start), at(f.end)
+}
+
+func boxOfFaces(fs [2]face) faceBox {
+	b := faceBox{math.Inf(1), math.Inf(-1), math.Inf(1), math.Inf(-1)}
+	for _, f := range fs {
+		p, q := faceEnds(f)
+		for _, v := range [2][2]float64{p, q} {
+			b.minX, b.maxX = math.Min(b.minX, v[0]), math.Max(b.maxX, v[0])
+			b.minY, b.maxY = math.Min(b.minY, v[1]), math.Max(b.maxY, v[1])
+		}
+	}
+	return b
+}
+
+// dist is the distance from p to the box, 0 inside it.
+func (b faceBox) dist(p [2]float64) float64 {
+	return math.Hypot(max(b.minX-p[0], 0, p[0]-b.maxX), max(b.minY-p[1], 0, p[1]-b.maxY))
+}
+
 // findT finds a face of another wall that end e of wall i lies on, with the
 // end projected onto it along the wall's own axis.
-func findT(walls []PlanWall, faces [][2]face, usable []bool, overlaps func(i, j int) bool, i int, e End) (int, [2]float64, bool) {
+func findT(walls []PlanWall, faces [][2]face, boxes []faceBox, usable []bool, overlaps func(i, j int) bool, i int, e End) (int, [2]float64, bool) {
 	it := walls[i]
 	a, b := it.Edge[0], it.Edge[1]
 	end, from := b, a
@@ -368,8 +398,10 @@ func findT(walls []PlanWall, faces [][2]face, usable []bool, overlaps func(i, j 
 	}
 	l := math.Hypot(b[0]-a[0], b[1]-a[1])
 	in := [2]float64{(from[0] - end[0]) / l, (from[1] - end[1]) / l}
+	// The end moves at most this far onto a face it is joinTol from.
+	reach := joinTol/math.Sin(minJoinAngle) + 1e-9
 	for j := range walls {
-		if j == i || !usable[j] || !overlaps(i, j) {
+		if j == i || !usable[j] || boxes[j].dist(end) > reach || !overlaps(i, j) {
 			continue
 		}
 		for _, f := range faces[j] {
@@ -393,16 +425,15 @@ func findT(walls []PlanWall, faces [][2]face, usable []bool, overlaps func(i, j 
 
 // openEndGap is the distance from end e of wall i to the nearest end or face
 // segment of another wall within openEndReach, else 0.
-func openEndGap(walls []PlanWall, faces [][2]face, usable []bool, overlaps func(i, j int) bool, i int, e End) float64 {
+func openEndGap(walls []PlanWall, faces [][2]face, boxes []faceBox, usable []bool, overlaps func(i, j int) bool, i int, e End) float64 {
 	p := endPoint(walls[i].Edge, e)
 	best := math.Inf(1)
 	for j := range walls {
-		if j == i || !usable[j] || !overlaps(i, j) {
+		if j == i || !usable[j] || boxes[j].dist(p) > math.Min(best, openEndReach) || !overlaps(i, j) {
 			continue
 		}
 		for _, f := range faces[j] {
-			a := [2]float64{f.origin[0] + f.frame.u[0]*f.start + f.frame.g[0]*f.offset, f.origin[1] + f.frame.u[1]*f.start + f.frame.g[1]*f.offset}
-			b := [2]float64{f.origin[0] + f.frame.u[0]*f.end + f.frame.g[0]*f.offset, f.origin[1] + f.frame.u[1]*f.end + f.frame.g[1]*f.offset}
+			a, b := faceEnds(f)
 			best = math.Min(best, distToSegment(p, a, b))
 		}
 	}
