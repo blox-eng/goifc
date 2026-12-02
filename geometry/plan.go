@@ -241,6 +241,22 @@ func BuildPlan(p Plan) (Built, error) {
 	if errs != nil {
 		return Built{}, errors.Join(errs...)
 	}
+	if p.FindJoins {
+		trimmed := make(map[int]trimmedWall, len(trims))
+		for _, tw := range trims {
+			trimmed[tw.item] = tw
+		}
+		fps := make([][][2]float64, len(p.Walls))
+		for i, it := range p.Walls {
+			tw, ok := trimmed[i]
+			if !ok {
+				l := math.Hypot(it.Edge[1][0]-it.Edge[0][0], it.Edge[1][1]-it.Edge[0][1])
+				tw = trimmedWall{edge: it.Edge, span: wallSpan{l, 0, l}}
+			}
+			fps[i] = footprint(it, tw.edge, tw.span)
+		}
+		out.Checks = append(out.Checks, wallOverlaps(p.Walls, fps)...)
+	}
 	for _, tw := range trims {
 		for j, w := range buildTrimmed(p.Walls[tw.item], tw) {
 			b := &out.Walls[wallAt[tw.item]+j]

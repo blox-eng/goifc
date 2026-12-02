@@ -65,6 +65,8 @@ func TestFindJoinsCrowded(t *testing.T) {
 	for _, c := range got.Checks {
 		if c.Kind == CheckCrowdedCorner {
 			crowded = append(crowded, c)
+		} else if c.Kind == CheckOverlap { // unjoined bodies at one point do overlap
+			continue
 		} else if c.Kind != CheckOpenEnd || c.At == [2]float64{4, 0} {
 			t.Fatalf("check %+v", c)
 		}
