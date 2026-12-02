@@ -495,17 +495,17 @@ func TestFindJoinsSplitRunTDoorAtSeam(t *testing.T) {
 	for name, tc := range map[string]struct {
 		far      [2]float64
 		onA, onB []Opening
-		through  string
+		walls    []string // p, the through wall, and the door's wall if another
 	}{
-		"door on b under the strip":        {far: [2]float64{6, 5}, onB: door(0.05), through: "b"},
-		"door on a under the partner part": {far: [2]float64{5.8, 5}, onA: door(5.09), through: "b"},
+		"door on b under the strip":        {far: [2]float64{6, 5}, onB: door(0.05), walls: []string{"p", "b"}},
+		"door on a under the partner part": {far: [2]float64{5.8, 5}, onA: door(5.09), walls: []string{"p", "b", "a"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			a, b, p := fjSplitRun(tc.far)
 			a.Openings, b.Openings = tc.onA, tc.onB
 			got := fjBuild(t, a, b, p)
 			c := fjUnjoined(got)
-			if len(c) != 1 || c[0].Reason != "opening_in_joint" || !reflect.DeepEqual(c[0].Walls, []string{"p", tc.through}) {
+			if len(c) != 1 || c[0].Reason != "opening_in_joint" || !reflect.DeepEqual(c[0].Walls, tc.walls) {
 				t.Fatalf("unjoined checks %+v", c)
 			}
 			if got.Joins != nil {
@@ -513,6 +513,29 @@ func TestFindJoinsSplitRunTDoorAtSeam(t *testing.T) {
 			}
 			fjSquare(t, got, 2, p)
 		})
+	}
+}
+
+func TestFindJoinsSplitRunTRotated(t *testing.T) {
+	// TestFindJoinsSplitRunT's shape turned 23° about the origin, every
+	// coordinate rounded to 1 mm: a and b are then 1.5e-4 rad out of line.
+	// (At 30° the rounding happens to keep them in line.)
+	sin, cos := math.Sincos(23 * math.Pi / 180)
+	turn := func(q [2]float64) [2]float64 {
+		return [2]float64{math.Round((q[0]*cos-q[1]*sin)*1000) / 1000, math.Round((q[0]*sin+q[1]*cos)*1000) / 1000}
+	}
+	a, b, p := fjSplitRun([2]float64{6, 5})
+	for _, w := range []*PlanWall{&a, &b, &p} {
+		w.Edge = [2][2]float64{turn(w.Edge[0]), turn(w.Edge[1])}
+	}
+	got := fjBuild(t, a, b, p)
+	if w := []FoundJoin{{"p", EndA, "b", "path"}}; !reflect.DeepEqual(got.Joins, w) {
+		t.Fatalf("joins = %+v, want %+v; checks %+v", got.Joins, w, got.Checks)
+	}
+	for _, c := range got.Checks {
+		if c.Kind != CheckOpenEnd {
+			t.Fatalf("check %+v", c)
+		}
 	}
 }
 

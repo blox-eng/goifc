@@ -445,10 +445,16 @@ func trimFound(p Plan, failed map[string]bool, drawn []PlanWall, corners []corne
 		dropT := map[int][]int{} // join indices to drop, by wall
 		dropC := map[corner]bool{}
 		unbuilt := map[int]bool{}
-		dropJoin := func(i, k int, reason string) {
+		// dropJoin drops join k of wall i; also, when set, is a third wall
+		// the refusal is about.
+		dropJoin := func(i, k int, reason, also string) {
 			w := p.Walls[i]
 			j := w.Joins[k]
-			unjoined(reason, w, p.Walls[index[j.Wall]], endPoint(w.Edge, j.End))
+			walls := []string{w.ID, j.Wall}
+			if also != "" {
+				walls = append(walls, also)
+			}
+			checks = append(checks, PlanCheck{Kind: CheckUnjoined, Reason: reason, Walls: walls, At: endPoint(w.Edge, j.End)})
 			dropT[i] = append(dropT[i], k)
 		}
 		dropCorner := func(c corner, reason string) {
@@ -465,7 +471,7 @@ func trimFound(p Plan, failed map[string]bool, drawn []PlanWall, corners []corne
 			at := func(e End) bool { return all || moved(e) }
 			for k, j := range w.Joins {
 				if at(j.End) {
-					dropJoin(i, k, "opening_in_joint")
+					dropJoin(i, k, "opening_in_joint", "")
 				}
 			}
 			for _, c := range corners {
@@ -483,7 +489,7 @@ func trimFound(p Plan, failed map[string]bool, drawn []PlanWall, corners []corne
 					return
 				}
 			}
-			dropJoin(i, len(p.Walls[i].Joins)-1, "too_short")
+			dropJoin(i, len(p.Walls[i].Joins)-1, "too_short", "")
 		}
 		for _, i := range broken {
 			unjoinWall(i)
@@ -492,7 +498,7 @@ func trimFound(p Plan, failed map[string]bool, drawn []PlanWall, corners []corne
 		for _, err := range append(joinErrs, stripErrs...) {
 			if je, ok := err.(*JoinError); ok {
 				if i := index[je.Item]; !unbuilt[i] {
-					dropJoin(i, je.Join, string(je.Reason))
+					dropJoin(i, je.Join, string(je.Reason), je.also)
 				}
 				continue
 			}

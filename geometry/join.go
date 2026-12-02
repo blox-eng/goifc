@@ -84,6 +84,9 @@ type JoinError struct {
 	Item   string
 	Join   int
 	Reason JoinReason
+	// also is the run wall a found join's strip crossed into, when the
+	// refusal is about its part of the strip.
+	also string
 }
 
 func (e *JoinError) Error() string { return fmt.Sprintf("%s join %d: %s", e.Item, e.Join, e.Reason) }
@@ -517,14 +520,18 @@ func stripJoins(p Plan, failed map[string]bool, trims []trimmedWall, seams map[[
 			}
 			for _, pt := range parts {
 				s, f := pt.strip, pt.strip.face
+				var also string
+				if f.wall != j.Wall {
+					also = f.wall
+				}
 				if s.lo < f.start+minDim && !pt.seamLo || s.hi > f.end-minDim && !pt.seamHi || s.top-s.bottom < minDim {
-					errs = append(errs, &JoinError{Item: it.ID, Join: k, Reason: ReasonOffWall})
+					errs = append(errs, &JoinError{Item: it.ID, Join: k, Reason: ReasonOffWall, also: also})
 					continue joins
 				}
 				if p.FindJoins {
 					_, _, ops := x.openings(f.wall)
 					if slices.ContainsFunc(ops, func(o Opening) bool { return openingInStrip(o, s) }) {
-						errs = append(errs, &JoinError{Item: it.ID, Join: k, Reason: reasonOpeningInJoint})
+						errs = append(errs, &JoinError{Item: it.ID, Join: k, Reason: reasonOpeningInJoint, also: also})
 						continue joins
 					}
 				}
@@ -535,7 +542,7 @@ func stripJoins(p Plan, failed map[string]bool, trims []trimmedWall, seams map[[
 					used[f.wall] = n
 				}
 				if p.FindJoins && n >= maxOpenings {
-					errs = append(errs, &JoinError{Item: it.ID, Join: k, Reason: reasonTooManyJoins})
+					errs = append(errs, &JoinError{Item: it.ID, Join: k, Reason: reasonTooManyJoins, also: also})
 					continue joins
 				}
 				if n > maxOpenings {
@@ -543,7 +550,7 @@ func stripJoins(p Plan, failed map[string]bool, trims []trimmedWall, seams map[[
 				}
 				key := faceKey{f.wall, f.measured}
 				if slices.ContainsFunc(onFace[key], func(i int) bool { return out[i].touches(&s) }) {
-					errs = append(errs, &JoinError{Item: it.ID, Join: k, Reason: ReasonJoinsOverlap})
+					errs = append(errs, &JoinError{Item: it.ID, Join: k, Reason: ReasonJoinsOverlap, also: also})
 					continue joins
 				}
 			}
@@ -568,8 +575,9 @@ type seamPart struct {
 
 // splitAtSeam splits strip s of partition it where its face ends and the
 // face of the run wall partner runs on in the same plane: one part on each
-// wall, each stopping at the seam. A part under minDim wide is dropped. When
-// partner's face does not run on from s's, s comes back whole.
+// wall, each stopping at the seam. The part on partner is dropped when it is
+// under minDim wide; the part on s's own wall is always kept. When partner's
+// face does not run on from s's, s comes back whole.
 func (x *joinTargets) splitAtSeam(it PlanWall, s strip, partner string) []seamPart {
 	whole := []seamPart{{strip: s}}
 	fs, _, built := x.faces(partner)
@@ -588,7 +596,9 @@ func (x *joinTargets) splitAtSeam(it PlanWall, s strip, partner string) []seamPa
 	}
 	for _, g := range fs {
 		n, m := f.outward(), g.outward()
-		if n[0]*m[0]+n[1]*m[1] < 1-1e-9 || math.Abs(f.depth(at(g, g.start))) > joinTol || math.Abs(f.depth(at(g, g.end))) > joinTol ||
+		// The depth checks hold g to f's plane; the normals need only point
+		// the same way.
+		if n[0]*m[0]+n[1]*m[1] < math.Cos(minJoinAngle) || math.Abs(f.depth(at(g, g.start))) > joinTol || math.Abs(f.depth(at(g, g.end))) > joinTol ||
 			math.Min(f.top, g.top)-math.Max(f.base, g.base) <= joinTol {
 			continue
 		}
