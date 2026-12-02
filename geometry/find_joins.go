@@ -165,8 +165,15 @@ func findJoins(walls []PlanWall) (snapped []PlanWall, corners []corner, checks [
 		}
 	}
 	for _, c := range corners {
-		snapped[c.b].Edge = walls[c.b].Edge
 		snapped[c.b].Edge[c.endB.index()] = snapped[c.a].Edge[c.endA.index()]
+	}
+
+	faces := make([][2]face, n)
+	for i, w := range snapped {
+		if usable[i] {
+			l := math.Hypot(w.Edge[1][0]-w.Edge[0][0], w.Edge[1][1]-w.Edge[0][1])
+			faces[i] = wallFaces(w.ID, w.Edge[0], w.Edge[1], w.Base, w.Height, totalThickness(w.Thickness, w.Layers), w.Side, wallSpan{l, 0, l})
+		}
 	}
 
 	// T ends: project onto the face of a wall the end lies on.
@@ -178,7 +185,7 @@ func findJoins(walls []PlanWall) (snapped []PlanWall, corners []corner, checks [
 			if state[i][e.index()] != endOpen {
 				continue
 			}
-			if j, p, ok := findT(snapped, usable, overlaps, i, e); ok {
+			if j, p, ok := findT(snapped, faces, usable, overlaps, i, e); ok {
 				snapped[i].Edge[e.index()] = p
 				snapped[i].Joins = append(snapped[i].Joins, Join{End: e, Wall: walls[j].ID})
 				state[i][e.index()] = endT
@@ -196,7 +203,7 @@ func findJoins(walls []PlanWall) (snapped []PlanWall, corners []corner, checks [
 			case endOpen:
 				checks = append(checks, PlanCheck{
 					Kind: CheckOpenEnd, Reason: "this end meets no wall",
-					Walls: []string{w.ID}, At: point(i, e), Gap: openEndGap(walls, usable, overlaps, i, e),
+					Walls: []string{w.ID}, At: point(i, e), Gap: openEndGap(walls, faces, usable, overlaps, i, e),
 				})
 			case endCrowded:
 				members := append([]ref{{i, e}}, crowded[i][e.index()]...)
@@ -223,7 +230,7 @@ func findJoins(walls []PlanWall) (snapped []PlanWall, corners []corner, checks [
 
 // findT finds a face of another wall that end e of wall i lies on, with the
 // end projected onto it along the wall's own axis.
-func findT(walls []PlanWall, usable []bool, overlaps func(i, j int) bool, i int, e End) (int, [2]float64, bool) {
+func findT(walls []PlanWall, faces [][2]face, usable []bool, overlaps func(i, j int) bool, i int, e End) (int, [2]float64, bool) {
 	it := walls[i]
 	a, b := it.Edge[0], it.Edge[1]
 	end, from := b, a
@@ -232,12 +239,11 @@ func findT(walls []PlanWall, usable []bool, overlaps func(i, j int) bool, i int,
 	}
 	l := math.Hypot(b[0]-a[0], b[1]-a[1])
 	in := [2]float64{(from[0] - end[0]) / l, (from[1] - end[1]) / l}
-	for j, o := range walls {
+	for j := range walls {
 		if j == i || !usable[j] || !overlaps(i, j) {
 			continue
 		}
-		ol := math.Hypot(o.Edge[1][0]-o.Edge[0][0], o.Edge[1][1]-o.Edge[0][1])
-		for _, f := range wallFaces(o.ID, o.Edge[0], o.Edge[1], o.Base, o.Height, totalThickness(o.Thickness, o.Layers), o.Side, wallSpan{ol, 0, ol}) {
+		for _, f := range faces[j] {
 			d := f.depth(end)
 			n := f.outward()
 			if math.Abs(d) > joinTol || in[0]*n[0]+in[1]*n[1] <= 0 ||
@@ -258,15 +264,14 @@ func findT(walls []PlanWall, usable []bool, overlaps func(i, j int) bool, i int,
 
 // openEndGap is the distance from end e of wall i to the nearest end or face
 // segment of another wall within openEndReach, else 0.
-func openEndGap(walls []PlanWall, usable []bool, overlaps func(i, j int) bool, i int, e End) float64 {
+func openEndGap(walls []PlanWall, faces [][2]face, usable []bool, overlaps func(i, j int) bool, i int, e End) float64 {
 	p := endPoint(walls[i].Edge, e)
 	best := math.Inf(1)
-	for j, o := range walls {
+	for j := range walls {
 		if j == i || !usable[j] || !overlaps(i, j) {
 			continue
 		}
-		ol := math.Hypot(o.Edge[1][0]-o.Edge[0][0], o.Edge[1][1]-o.Edge[0][1])
-		for _, f := range wallFaces(o.ID, o.Edge[0], o.Edge[1], o.Base, o.Height, totalThickness(o.Thickness, o.Layers), o.Side, wallSpan{ol, 0, ol}) {
+		for _, f := range faces[j] {
 			a := [2]float64{f.origin[0] + f.frame.u[0]*f.start + f.frame.g[0]*f.offset, f.origin[1] + f.frame.u[1]*f.start + f.frame.g[1]*f.offset}
 			b := [2]float64{f.origin[0] + f.frame.u[0]*f.end + f.frame.g[0]*f.offset, f.origin[1] + f.frame.u[1]*f.end + f.frame.g[1]*f.offset}
 			best = math.Min(best, distToSegment(p, a, b))

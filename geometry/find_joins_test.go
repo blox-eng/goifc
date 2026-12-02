@@ -184,3 +184,19 @@ func TestFindJoinsOff(t *testing.T) {
 		t.Fatal("wall b differs from BuildWall")
 	}
 }
+
+func TestFindJoinsLoopSnapsBothEnds(t *testing.T) {
+	walls := []PlanWall{
+		fjWall("a", [2]float64{0, 0}, [2]float64{4, 0}),
+		fjWall("b", [2]float64{4, 0.001}, [2]float64{4, 3}),
+		fjWall("c", [2]float64{4.001, 3}, [2]float64{0, 3}),
+		fjWall("d", [2]float64{0, 3.001}, [2]float64{0, 0.001}),
+	}
+	snapped, corners, _ := findJoins(walls)
+	if len(corners) != 4 {
+		t.Fatalf("corners = %+v", corners)
+	}
+	if got := snapped[3].Edge; got != [2][2]float64{{0, 3}, {0, 0}} {
+		t.Fatalf("d = %v, want (0, 3) to (0, 0)", got)
+	}
+}
