@@ -3,7 +3,7 @@
 Spec: docs/superpowers/specs/2026-12-01-joined-walls-design.md
 Spec approved: 2026-12-02
 Test command: make test
-Plan approved: no
+Plan approved: 2026-12-02 by owner (subagent-driven)
 Next: builder:build
 
 > **For agentic workers:** REQUIRED SUB-SKILL: use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to run this plan task by task.
