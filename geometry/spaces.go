@@ -67,10 +67,8 @@ func wallOverlaps(walls []PlanWall, fps [][][2]float64) []PlanCheck {
 			if len(common) < 3 || math.Abs(signedArea(common)) <= overlapArea {
 				continue
 			}
-			if i > j {
-				i, j = j, i
-			}
-			hits = append(hits, hit{i, j, centroid(common)})
+			lo, hi := min(i, j), max(i, j)
+			hits = append(hits, hit{lo, hi, centroid(common)})
 		}
 	}
 	sort.Slice(hits, func(a, b int) bool {

@@ -61,6 +61,12 @@ func TestOverlapManyWalls(t *testing.T) {
 			}
 		}
 	}
+	for k := 0; k < 4; k++ { // loose crossings far from the rooms
+		x := 500 + float64(k)*10
+		walls = append(walls,
+			fjWall(fmt.Sprintf("xa%d", k), [2]float64{x - 2, 0}, [2]float64{x + 2, 0}),
+			fjWall(fmt.Sprintf("xb%d", k), [2]float64{x, -2}, [2]float64{x, 2}))
+	}
 	start := time.Now()
 	got, err := BuildPlan(Plan{Walls: walls, FindJoins: true})
 	if err != nil {
@@ -69,10 +75,35 @@ func TestOverlapManyWalls(t *testing.T) {
 	if d := time.Since(start); d > 2*time.Second {
 		t.Fatalf("built %d walls in %v", len(walls), d)
 	}
-	if len(got.Joins) != 2*len(walls) {
+	if len(got.Joins) != 2*(len(walls)-8) {
 		t.Fatalf("%d joins for %d walls", len(got.Joins), len(walls))
 	}
-	if c := ovChecks(got); c != nil {
-		t.Fatalf("%d overlaps, first %+v", len(c), c[0])
+	c := ovChecks(got)
+	if len(c) != 4 {
+		t.Fatalf("%d overlaps, want the 4 crossings: %+v", len(c), c)
+	}
+	for k, o := range c {
+		if want := []string{fmt.Sprintf("xa%d", k), fmt.Sprintf("xb%d", k)}; o.Walls[0] != want[0] || o.Walls[1] != want[1] {
+			t.Fatalf("overlap %d is %v, want %v", k, o.Walls, want)
+		}
+	}
+}
+
+func TestOverlapManyPartners(t *testing.T) {
+	// w starts after its partners (they sort first) but has the lowest index.
+	walls := []PlanWall{fjWall("w", [2]float64{5.1, 0}, [2]float64{9, 0})}
+	for k := 1; k <= 3; k++ {
+		x := 4.94 + float64(k)*0.01
+		walls = append(walls, fjWall(fmt.Sprintf("p%d", k), [2]float64{x, -2}, [2]float64{x, 2}))
+	}
+	got := ovChecks(fjBuild(t, walls...))
+	seen := map[string]bool{}
+	for _, c := range got {
+		seen[c.Walls[0]+","+c.Walls[1]] = true
+	}
+	for _, want := range []string{"w,p1", "w,p2", "w,p3"} {
+		if !seen[want] {
+			t.Errorf("missing %s in %+v", want, got)
+		}
 	}
 }
