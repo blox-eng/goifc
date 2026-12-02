@@ -515,3 +515,87 @@ func TestBuild_Rooms(t *testing.T) {
 		t.Errorf("answer %s has rooms, want none without a room", answer)
 	}
 }
+
+const findJoinsBox = `{"findJoins": true, "walls": [
+  {"id": "w1", "edge": [[0, 0], [4, 0]], "base": 0, "height": 2.5, "thickness": 0.2, "side": "left"},
+  {"id": "w2", "edge": [[4, 0], [4, 3]], "base": 0, "height": 2.5, "thickness": 0.2, "side": "left"},
+  {"id": "w3", "edge": [[4, 3], [0, 3]], "base": 0, "height": 2.5, "thickness": 0.2, "side": "left"},
+  {"id": "w4", "edge": [[0, 3], [0, 0]], "base": 0, "height": 2.5, "thickness": 0.2, "side": "left"}]}`
+
+func TestBuild_FindJoins(t *testing.T) {
+	answer, glb := Build(testVersion, []byte(findJoinsBox))
+	if glb == nil {
+		t.Fatalf("answer %s, want a GLB", answer)
+	}
+	var a struct {
+		Joins []struct {
+			Wall, End, To, At string
+		} `json:"joins"`
+		Spaces []struct {
+			ID         string         `json:"id"`
+			Walls      []string       `json:"walls"`
+			Outline    [][2]float64   `json:"outline"`
+			Quantities roomQuantities `json:"quantities"`
+		} `json:"spaces"`
+		Checks []json.RawMessage `json:"checks"`
+	}
+	if err := json.Unmarshal(answer, &a); err != nil {
+		t.Fatal(err)
+	}
+	if len(a.Joins) != 8 || a.Joins[0].Wall != "w1" || a.Joins[0].End != "a" || a.Joins[0].To != "w4" || a.Joins[0].At != "end" {
+		t.Errorf("joins %+v, want 8 starting with w1 a to w4 end", a.Joins)
+	}
+	if len(a.Spaces) != 1 || a.Spaces[0].ID != "s1" || len(a.Spaces[0].Walls) != 4 || len(a.Spaces[0].Outline) != 4 || math.Abs(a.Spaces[0].Quantities.Area-12) > 1e-9 {
+		t.Errorf("spaces %+v, want one space s1 of area 12", a.Spaces)
+	}
+	if len(a.Checks) != 0 {
+		t.Errorf("checks %s, want none", a.Checks)
+	}
+	if err := validate(t, loadSchema(t), "buildAnswer", answer); err != nil {
+		t.Errorf("the answer breaks the schema: %v", err)
+	}
+	if err := validate(t, loadSchema(t), "buildRequest", []byte(findJoinsBox)); err != nil {
+		t.Errorf("the request breaks the schema: %v", err)
+	}
+}
+
+func TestBuild_FindJoinsChecks(t *testing.T) {
+	answer, _ := Build(testVersion, []byte(`{"findJoins": true, "walls": [
+  {"id": "a", "edge": [[0, 0], [4, 0]], "base": 0, "height": 2.5, "thickness": 0.2, "side": "left"}]}`))
+	var a struct {
+		Checks []struct {
+			Kind  string     `json:"kind"`
+			Walls []string   `json:"walls"`
+			At    [2]float64 `json:"at"`
+		} `json:"checks"`
+	}
+	if err := json.Unmarshal(answer, &a); err != nil {
+		t.Fatal(err)
+	}
+	if len(a.Checks) == 0 || a.Checks[0].Kind != "open_end" || len(a.Checks[0].Walls) == 0 {
+		t.Errorf("checks %+v from %s, want open_end checks", a.Checks, answer)
+	}
+	if err := validate(t, loadSchema(t), "buildAnswer", answer); err != nil {
+		t.Errorf("the answer breaks the schema: %v", err)
+	}
+}
+
+func TestBuild_FindJoinsDeterministic(t *testing.T) {
+	a1, g1 := Build(testVersion, []byte(findJoinsBox))
+	a2, g2 := Build(testVersion, []byte(findJoinsBox))
+	if !slices.Equal(a1, a2) || !slices.Equal(g1, g2) {
+		t.Error("two builds of one request differ")
+	}
+}
+
+func TestBuild_NoFindJoinsUnchanged(t *testing.T) {
+	req := []byte(`{"rooms": [{"id": "r1", "outline": [[0, 0], [4, 0], [4, 5], [0, 5]], "base": 0, "height": 2.5, "thickness": 0.2, "side": "left",
+		"openings": [[{"offset": 1, "sill": 0, "width": 0.9, "height": 2.1}], [], [], []]}]}`)
+	answer, _ := Build(testVersion, req)
+	golden(t, "testdata/rooms.nofindjoins.answer.json", answer)
+	for _, key := range []string{`"joins"`, `"spaces"`, `"checks"`} {
+		if strings.Contains(string(answer), key) {
+			t.Errorf("answer has %s without findJoins", key)
+		}
+	}
+}
