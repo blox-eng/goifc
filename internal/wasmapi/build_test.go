@@ -599,3 +599,59 @@ func TestBuild_NoFindJoinsUnchanged(t *testing.T) {
 		}
 	}
 }
+
+func TestBuild_FindJoinsRequests(t *testing.T) {
+	const w = `"edge": [[0, 0], [4, 0]], "base": 0, "height": 2.5, "thickness": 0.2, "side": "left"`
+	const other = `{"id": "b", "edge": [[4, 0], [4, 3]], "base": 0, "height": 2.5, "thickness": 0.2, "side": "left"}`
+	plain, _ := Build(testVersion, []byte(`{"walls": [{"id": "a", `+w+`}]}`))
+	for _, c := range []struct {
+		name, req, item, msg string
+		same                 bool
+	}{
+		{"stated joins", `{"findJoins": true, "walls": [{"id": "a", ` + w + `, "joins": [{"end": "b", "wall": "b"}]}, ` + other + `]}`, "a", "join", false},
+		{"null is false", `{"findJoins": null, "walls": [{"id": "a", ` + w + `}]}`, "", "", true},
+		{"false is false", `{"findJoins": false, "walls": [{"id": "a", ` + w + `}]}`, "", "", true},
+		{"a string", `{"findJoins": "yes", "walls": [{"id": "a", ` + w + `}]}`, "", "findJoins", false},
+		{"a number", `{"findJoins": 1, "walls": [{"id": "a", ` + w + `}]}`, "", "findJoins", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			answer, glb := Build(testVersion, []byte(c.req))
+			if c.same {
+				if string(answer) != string(plain) {
+					t.Errorf("answer %s, want %s", answer, plain)
+				}
+				return
+			}
+			a := decodeAnswer(t, answer)
+			if a.OK || glb != nil || len(a.Errors) == 0 {
+				t.Fatalf("answer %s, want a refusal and no GLB", answer)
+			}
+			e := a.Errors[0]
+			if e.Code != "invalid_input" || e.Item != c.item || !strings.Contains(e.Message, c.msg) {
+				t.Errorf("error %+v, want invalid_input, item %q, message with %q", e, c.item, c.msg)
+			}
+		})
+	}
+}
+
+func TestBuild_FindJoinsEmptyArrays(t *testing.T) {
+	answer, _ := Build(testVersion, []byte(`{"findJoins": true, "walls": [
+  {"id": "a", "edge": [[0, 0], [4, 0]], "base": 0, "height": 2.5, "thickness": 0.2, "side": "left"}]}`))
+	var a struct {
+		Joins, Spaces []json.RawMessage
+		Checks        []struct{ Kind string }
+	}
+	if err := json.Unmarshal(answer, &a); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(answer), `"joins":[]`) || !strings.Contains(string(answer), `"spaces":[]`) || len(a.Checks) != 2 || a.Checks[0].Kind != "open_end" || a.Checks[1].Kind != "open_end" {
+		t.Errorf("answer %s, want joins [], spaces [] and two open_end checks", answer)
+	}
+	answer, _ = Build(testVersion, []byte(findJoinsBox))
+	if !strings.Contains(string(answer), `"checks":[]`) {
+		t.Errorf("answer %s, want checks []", answer)
+	}
+	if err := validate(t, loadSchema(t), "buildAnswer", answer); err != nil {
+		t.Error(err)
+	}
+}

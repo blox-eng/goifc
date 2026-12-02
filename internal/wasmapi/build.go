@@ -86,9 +86,9 @@ type built struct {
 	OK           bool        `json:"ok"`
 	Walls        []wallOut   `json:"walls"`
 	Rooms        []roomOut   `json:"rooms,omitempty"`
-	Joins        []joinOut   `json:"joins,omitempty"`
-	Spaces       []spaceOut  `json:"spaces,omitempty"`
-	Checks       []checkOut  `json:"checks,omitempty"`
+	Joins        *[]joinOut  `json:"joins,omitempty"`
+	Spaces       *[]spaceOut `json:"spaces,omitempty"`
+	Checks       *[]checkOut `json:"checks,omitempty"`
 	Slabs        []slabOut   `json:"slabs"`
 	Roofs        []roofOut   `json:"roofs,omitempty"`
 	Preview      *previewOut `json:"preview,omitempty"`
@@ -251,15 +251,19 @@ func Build(version string, request []byte) (answer []byte, glb []byte) {
 		q := r.Quantities
 		out.Rooms = append(out.Rooms, roomOut{ID: r.ID, Quantities: roomQuantities{Area: q.Area, Perimeter: q.Perimeter, NetPerimeter: q.NetPerimeter, Volume: q.Volume}})
 	}
+	if req.FindJoins {
+		// Pointers to empty slices: a build that ran and found nothing says [].
+		out.Joins, out.Spaces, out.Checks = &[]joinOut{}, &[]spaceOut{}, &[]checkOut{}
+	}
 	for _, j := range b.Joins {
-		out.Joins = append(out.Joins, joinOut(j))
+		*out.Joins = append(*out.Joins, joinOut(j))
 	}
 	for _, sp := range b.Spaces {
 		q := sp.Quantities
-		out.Spaces = append(out.Spaces, spaceOut{ID: sp.ID, Walls: sp.Walls, Outline: sp.Outline, Quantities: roomQuantities{Area: q.Area, Perimeter: q.Perimeter, NetPerimeter: q.NetPerimeter, Volume: q.Volume}})
+		*out.Spaces = append(*out.Spaces, spaceOut{ID: sp.ID, Walls: sp.Walls, Outline: sp.Outline, Quantities: roomQuantities{Area: q.Area, Perimeter: q.Perimeter, NetPerimeter: q.NetPerimeter, Volume: q.Volume}})
 	}
 	for _, c := range b.Checks {
-		out.Checks = append(out.Checks, checkOut{Kind: c.Kind, Reason: c.Reason, Walls: c.Walls, At: c.At, Gap: c.Gap})
+		*out.Checks = append(*out.Checks, checkOut{Kind: c.Kind, Reason: c.Reason, Walls: c.Walls, At: c.At, Gap: c.Gap})
 	}
 	for _, s := range b.Slabs {
 		slabs = append(slabs, s.Slab)
