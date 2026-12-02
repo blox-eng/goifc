@@ -77,11 +77,23 @@ type Built struct {
 	// Joins and Checks are set only when Plan.FindJoins is.
 	Joins  []FoundJoin
 	Checks []PlanCheck
+	Spaces []BuiltSpace
 }
 
 // BuiltRoom is one room item's own quantities, under the item's ID.
 type BuiltRoom struct {
 	ID         string
+	Quantities RoomQuantities
+}
+
+// BuiltSpace is a room found from joined walls: Walls are the wall items
+// whose faces bound it, in ring order from Outline's first point, its
+// lowest-leftmost. Outline is counter-clockwise. The area is net of the
+// partitions that stand in it.
+type BuiltSpace struct {
+	ID         string
+	Walls      []string
+	Outline    [][2]float64
 	Quantities RoomQuantities
 }
 
@@ -248,15 +260,19 @@ func BuildPlan(p Plan) (Built, error) {
 			trimmed[tw.item] = tw
 		}
 		fps := make([][][2]float64, len(p.Walls))
+		built := make([]trimmedWall, len(p.Walls))
 		for i, it := range p.Walls {
 			tw, ok := trimmed[i]
 			if !ok {
 				l := math.Hypot(it.Edge[1][0]-it.Edge[0][0], it.Edge[1][1]-it.Edge[0][1])
-				tw = trimmedWall{edge: it.Edge, span: wallSpan{l, 0, l}}
+				tw = trimmedWall{item: i, edge: it.Edge, span: wallSpan{l, 0, l}, ops: it.Openings}
 			}
-			fps[i] = footprint(it, tw.edge, tw.span)
+			built[i], fps[i] = tw, footprint(it, tw.edge, tw.span)
 		}
 		out.Checks = append(out.Checks, wallOverlaps(p.Walls, fps)...)
+		var slivers []PlanCheck
+		out.Spaces, slivers = findSpaces(p.Walls, built, fps, out.Joins, out.Checks)
+		out.Checks = append(out.Checks, slivers...)
 	}
 	for _, tw := range trims {
 		for j, w := range buildTrimmed(p.Walls[tw.item], tw) {

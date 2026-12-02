@@ -1,6 +1,7 @@
 package geometry
 
 import (
+	"fmt"
 	"math"
 	"sort"
 )
@@ -122,4 +123,173 @@ func centroid(ring [][2]float64) [2]float64 {
 		cy += (p[1] + q[1]) * c
 	}
 	return [2]float64{cx / (3 * a), cy / (3 * a)}
+}
+
+// minSpaceArea is the plan area, in m², below which a hole is a sliver.
+const minSpaceArea = 0.1
+
+// findSpaces finds the rooms that joined walls enclose: the holes in the
+// union of each group's footprints, where joins connect a group. A group with
+// an overlap check finds none. built holds each wall's edge, span and
+// openings as built, fps its footprint. A hole under minSpaceArea is a
+// sliver check instead.
+func findSpaces(walls []PlanWall, built []trimmedWall, fps [][][2]float64, joins []FoundJoin, checks []PlanCheck) ([]BuiltSpace, []PlanCheck) {
+	index := make(map[string]int, len(walls))
+	parent := make([]int, len(walls))
+	for i, it := range walls {
+		index[it.ID], parent[i] = i, i
+	}
+	var root func(int) int
+	root = func(i int) int {
+		if parent[i] != i {
+			parent[i] = root(parent[i])
+		}
+		return parent[i]
+	}
+	for _, j := range joins {
+		parent[root(index[j.Wall])] = root(index[j.To])
+	}
+	overlapped := map[int]bool{}
+	for _, c := range checks {
+		if c.Kind == CheckOverlap {
+			for _, id := range c.Walls {
+				overlapped[root(index[id])] = true
+			}
+		}
+	}
+	var groups [][]int
+	groupOf := map[int]int{}
+	for i := range walls {
+		r := root(i)
+		g, ok := groupOf[r]
+		if !ok {
+			g = len(groups)
+			groupOf[r] = g
+			groups = append(groups, nil)
+		}
+		groups[g] = append(groups[g], i)
+	}
+
+	var spaces []BuiltSpace
+	var slivers []PlanCheck
+	for _, members := range groups {
+		if overlapped[root(members[0])] {
+			continue
+		}
+		polys := make([][][2]float64, len(members))
+		for k, i := range members {
+			polys[k] = fps[i]
+		}
+		for _, ring := range unionRings(polys) {
+			ring = asHole(ring)
+			if ring == nil {
+				continue
+			}
+			var ids []string
+			seen := map[int]bool{}
+			for _, s := range ring {
+				if i := members[s.poly]; !seen[i] {
+					seen[i] = true
+					ids = append(ids, walls[i].ID)
+				}
+			}
+			outline := ringOutline(ring)
+			area := signedArea(outline)
+			if area < minSpaceArea {
+				slivers = append(slivers, PlanCheck{Kind: CheckSliver, Walls: ids, At: centroid(outline)})
+				continue
+			}
+			spaces = append(spaces, BuiltSpace{Walls: ids, Outline: outline, Quantities: spaceQuantities(walls, built, members, ring, area)})
+		}
+	}
+	sort.SliceStable(spaces, func(a, b int) bool { return lowerLeft(spaces[a].Outline[0], spaces[b].Outline[0]) })
+	for i := range spaces {
+		spaces[i].ID = fmt.Sprintf("s%d", i+1)
+	}
+	return spaces, slivers
+}
+
+// asHole turns a clockwise ring counter-clockwise, starting at its
+// lowest-leftmost point. It returns nil for any other ring.
+func asHole(ring []ringSeg) []ringSeg {
+	var a float64
+	for _, s := range ring {
+		a += cross2(s.a, s.b)
+	}
+	if a >= 0 {
+		return nil
+	}
+	n := len(ring)
+	out := make([]ringSeg, n)
+	first := 0
+	for i, s := range ring {
+		out[n-1-i] = ringSeg{s.b, s.a, s.poly}
+	}
+	for i, s := range out {
+		if lowerLeft(s.a, out[first].a) {
+			first = i
+		}
+	}
+	return append(out[first:], out[:first]...)
+}
+
+// lowerLeft orders points by y, then x, taking float noise as equal.
+func lowerLeft(p, q [2]float64) bool {
+	const eps = 1e-9
+	if math.Abs(p[1]-q[1]) > eps {
+		return p[1] < q[1]
+	}
+	return p[0] < q[0]-eps
+}
+
+// ringOutline is a ring's points without those that lie straight on between
+// their neighbours. The first point is a corner, so it stays.
+func ringOutline(ring []ringSeg) [][2]float64 {
+	out := [][2]float64{ring[0].a}
+	for i := 1; i < len(ring); i++ {
+		p, next := ring[i].a, ring[i].b
+		last := out[len(out)-1]
+		d := sub2(next, last)
+		if l := math.Hypot(d[0], d[1]); l > 0 && math.Abs(cross2(d, sub2(p, last)))/l < 1e-9 {
+			continue
+		}
+		out = append(out, p)
+	}
+	return out
+}
+
+// spaceQuantities measures a found room. NetPerimeter takes off the part of
+// each door (sill 0) that lies on the ring; Volume runs from the highest base
+// to the lowest top of the walls on the ring.
+func spaceQuantities(walls []PlanWall, built []trimmedWall, members []int, ring []ringSeg, area float64) RoomQuantities {
+	q := RoomQuantities{Area: area}
+	bottom, top := math.Inf(-1), math.Inf(1)
+	for _, s := range ring {
+		d := sub2(s.b, s.a)
+		q.Perimeter += math.Hypot(d[0], d[1])
+		i := members[s.poly]
+		it, tw := walls[i], built[i]
+		bottom, top = math.Max(bottom, it.Base), math.Min(top, it.Base+it.Height)
+		f := newWallFrame(tw.edge[0], tw.edge[1], it.Side)
+		t := totalThickness(it.Thickness, it.Layers)
+		at := func(p [2]float64) (along, across float64) {
+			w := sub2(p, tw.edge[0])
+			return w[0]*f.u[0] + w[1]*f.u[1], w[0]*f.g[0] + w[1]*f.g[1]
+		}
+		sa, da := at(s.a)
+		sb, db := at(s.b)
+		onFace := math.Abs(da) <= joinTol && math.Abs(db) <= joinTol || math.Abs(da-t) <= joinTol && math.Abs(db-t) <= joinTol
+		if !onFace {
+			continue
+		}
+		lo, hi := math.Min(sa, sb), math.Max(sa, sb)
+		for _, o := range tw.ops {
+			if o.Sill == 0 {
+				q.NetPerimeter -= max(0, math.Min(hi, o.Offset+o.Width)-math.Max(lo, o.Offset))
+			}
+		}
+	}
+	q.NetPerimeter += q.Perimeter
+	q.Volume = area * max(0, top-bottom)
+	return q
 }
