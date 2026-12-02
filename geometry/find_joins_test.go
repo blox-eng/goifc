@@ -97,6 +97,11 @@ func TestFindJoinsCornerBeatsT(t *testing.T) {
 	a := fjWall("a", [2]float64{0, 0}, [2]float64{4, 0})
 	b := fjWall("b", [2]float64{4, 0.001}, [2]float64{4, 3})
 	b.Side = SideRight // a's end B lies within 2 mm of b's end A and of b's face x = 4
+	_, corners, _ := findJoins([]PlanWall{a, b})
+	if want := []corner{{a: 0, b: 1, endA: EndB, endB: EndA}}; !reflect.DeepEqual(corners, want) {
+		t.Fatalf("corners = %+v, want %+v", corners, want)
+	}
+	a.Side = SideRight // so the corner agrees on its sides, and builds
 	got := fjBuild(t, a, b)
 	want := []FoundJoin{{"a", EndB, "b", "start"}, {"b", EndA, "a", "end"}}
 	if !reflect.DeepEqual(got.Joins, want) {

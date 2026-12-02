@@ -207,12 +207,14 @@ func (x *joinTargets) faces(name string) (fs [2]face, known, built bool) {
 		}
 		l := math.Hypot(it.Edge[1][0]-it.Edge[0][0], it.Edge[1][1]-it.Edge[0][1])
 		edge, span := it.Edge, wallSpan{l, 0, l}
-		if x.trims != nil && len(it.Joins) > 0 {
+		if x.trims != nil {
 			tw, ok := x.trims[tg.item]
-			if !ok {
+			switch {
+			case ok:
+				edge, span = tw.edge, tw.span
+			case len(it.Joins) > 0:
 				return fs, true, false
 			}
-			edge, span = tw.edge, tw.span
 		}
 		t := totalThickness(it.Thickness, it.Layers)
 		return wallFaces(name, edge[0], edge[1], it.Base, it.Height, t, it.Side, span), true, true
@@ -299,16 +301,21 @@ type trimmedWall struct {
 }
 
 // trimJoins runs checks 1 to 4 on every join whose walls both built, and
-// trims each partition whose joins all pass. A trimmed partition whose
-// openings no longer fit is refused as an *ItemError, like any opening.
-func trimJoins(p Plan, failed map[string]bool) ([]trimmedWall, []error) {
+// trims each partition whose joins all pass, and mitres the ends that mitres
+// names (nil for none). A trimmed partition whose openings no longer fit is
+// refused as an *ItemError, like any opening.
+func trimJoins(p Plan, failed map[string]bool, mitres []wallMitres) ([]trimmedWall, []error) {
 	x := newJoinTargets(p, failed)
 	var (
 		out  []trimmedWall
 		errs []error
 	)
 	for i, it := range p.Walls {
-		if len(it.Joins) == 0 || failed[it.ID] {
+		var m wallMitres
+		if mitres != nil {
+			m = mitres[i]
+		}
+		if (len(it.Joins) == 0 && m == wallMitres{}) || failed[it.ID] {
 			continue
 		}
 		faces := make([]face, len(it.Joins))
@@ -342,7 +349,7 @@ func trimJoins(p Plan, failed map[string]bool) ([]trimmedWall, []error) {
 		if !ok || skipped {
 			continue
 		}
-		t, err := trimWall(it, faces)
+		t, err := trimWall(it, faces, m)
 		if err != nil {
 			errs = append(errs, &ItemError{Item: it.ID, Err: err})
 			continue
@@ -361,10 +368,11 @@ func endPoint(edge [2][2]float64, e End) [2]float64 {
 }
 
 // trimWall cuts both of a partition's joined ends, end A first so end B's
-// trim measures from the snapped start, and checks its openings against the
-// trimmed span. The openings keep their place in the world: when end A snaps
-// along the partition, their offsets move back by as much.
-func trimWall(it PlanWall, faces []face) (trimmedWall, error) {
+// trim measures from the snapped start, mitres the ends m names, and checks
+// its openings against the trimmed span. The openings keep their place in the
+// world: when end A snaps along the partition, their offsets move back by as
+// much.
+func trimWall(it PlanWall, faces []face, m wallMitres) (trimmedWall, error) {
 	l := math.Hypot(it.Edge[1][0]-it.Edge[0][0], it.Edge[1][1]-it.Edge[0][1])
 	tw := trimmedWall{edge: it.Edge, span: wallSpan{l, 0, l}, faces: faces}
 	for _, e := range [...]End{EndA, EndB} {
@@ -386,6 +394,7 @@ func trimWall(it PlanWall, faces []face) (trimmedWall, error) {
 			}
 		}
 	}
+	tw.span = m.apply(tw.span)
 	if tw.span.length < minDim || tw.span.otherEnd-tw.span.otherStart < minDim {
 		return tw, errors.New("its joins leave the wall no length")
 	}

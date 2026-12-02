@@ -141,8 +141,9 @@ func BuildPlan(p Plan) (Built, error) {
 	}
 
 	var (
-		out  Built
-		errs []error
+		out    Built
+		errs   []error
+		mitres []wallMitres
 	)
 	if p.FindJoins {
 		for _, it := range p.Walls {
@@ -154,7 +155,9 @@ func BuildPlan(p Plan) (Built, error) {
 			return Built{}, errors.Join(errs...)
 		}
 		snapped, corners, checks := findJoins(p.Walls)
-		out.Joins, out.Checks = foundJoins(p.Walls, corners, snapped), checks
+		var unjoined []PlanCheck
+		mitres, corners, unjoined = mitreCorners(snapped, corners)
+		out.Joins, out.Checks = foundJoins(p.Walls, corners, snapped), append(checks, unjoined...)
 		p.Walls = snapped
 	}
 	addWall := func(id string, w Wall) {
@@ -196,7 +199,7 @@ func BuildPlan(p Plan) (Built, error) {
 			errs = append(errs, &ItemError{Item: it.ID, Err: err})
 		}
 	}
-	trims, joinErrs := trimJoins(p, failed)
+	trims, joinErrs := trimJoins(p, failed, mitres)
 	strips, stripErrs := stripJoins(p, failed, trims)
 	errs = append(errs, joinErrs...)
 	errs = append(errs, stripErrs...)
