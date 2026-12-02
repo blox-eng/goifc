@@ -308,59 +308,104 @@ func foundJoins(walls []PlanWall, corners []corner, snapped []PlanWall) []FoundJ
 }
 
 // trimFound trims and strips p's walls, as trimJoins and stripJoins do, with
-// the found corners mitred. Each found join they refuse becomes an unjoined
-// check and is dropped: a T join leaves its wall's Joins and its end goes
-// back to where drawn has it; a corner leaves corners. A wall whose joins
-// leave it no length drops its later corner, else its last T join, as
-// too_short. It then runs again; each round drops at least one join, so it
-// ends. It changes p.Walls, which must be the caller's own, and returns the
+// the found corners mitred. Each found join that cannot be built becomes an
+// unjoined check and is dropped, and the walls are trimmed again; each round
+// drops at least one join, so it ends.
+//   - A corner that cannot be mitred leaves corners, as mitreCorners finds.
+//   - A refused T join leaves its wall's Joins, and its end goes back to
+//     where drawn has it.
+//   - A wall whose joins leave it no length drops its later corner, else its
+//     last T join, as too_short.
+//   - A wall that builds as drawn but not as joined (each of broken, which
+//     the caller built as drawn, and each whose trim fails) drops the joins
+//     at the ends they moved, or all its joins when none moved, as
+//     opening_in_joint, and goes back to drawn.
+//
+// It changes p.Walls, which must be the caller's own, and returns the
 // corners kept, the trims and strips, the errors left and the checks.
-func trimFound(p Plan, failed map[string]bool, drawn []PlanWall, corners []corner) ([]corner, []trimmedWall, []strip, []error, []PlanCheck) {
+func trimFound(p Plan, failed map[string]bool, drawn []PlanWall, corners []corner, broken []int) ([]corner, []trimmedWall, []strip, []error, []PlanCheck) {
 	index := make(map[string]int, len(p.Walls))
 	for i, w := range p.Walls {
 		index[w.ID] = i
 	}
 	var checks []PlanCheck
+	unjoined := func(reason string, a, b PlanWall, at [2]float64) {
+		checks = append(checks, PlanCheck{Kind: CheckUnjoined, Reason: reason, Walls: []string{a.ID, b.ID}, At: at})
+	}
 	for {
-		// A T end gone back to its drawn point moves a wall's openings by up
-		// to joinTol, so a corner can fail again.
-		mitres, kept, unjoined := mitreCorners(p.Walls, corners)
-		corners, checks = kept, append(checks, unjoined...)
+		mitres, kept, refused := mitreCorners(p.Walls, corners)
+		corners, checks = kept, append(checks, refused...)
 		trims, joinErrs := trimJoins(p, failed, mitres)
 		strips, stripErrs := stripJoins(p, failed, trims)
 		var errs []error
 		dropT := map[int][]int{} // join indices to drop, by wall
-		dropC := map[int]bool{}  // indices into corners
+		dropC := map[corner]bool{}
+		unbuilt := map[int]bool{}
 		dropJoin := func(i, k int, reason string) {
 			w := p.Walls[i]
 			j := w.Joins[k]
-			checks = append(checks, PlanCheck{Kind: CheckUnjoined, Reason: reason, Walls: []string{w.ID, j.Wall}, At: endPoint(w.Edge, j.End)})
+			unjoined(reason, w, p.Walls[index[j.Wall]], endPoint(w.Edge, j.End))
 			dropT[i] = append(dropT[i], k)
 		}
+		dropCorner := func(c corner, reason string) {
+			if !dropC[c] {
+				dropC[c] = true
+				unjoined(reason, p.Walls[c.a], p.Walls[c.b], endPoint(p.Walls[c.a].Edge, c.endA))
+			}
+		}
+		unjoinWall := func(i int) {
+			unbuilt[i] = true
+			w := &p.Walls[i]
+			moved := func(e End) bool { return w.Edge[e.index()] != drawn[i].Edge[e.index()] }
+			all := !moved(EndA) && !moved(EndB)
+			at := func(e End) bool { return all || moved(e) }
+			for k, j := range w.Joins {
+				if at(j.End) {
+					dropJoin(i, k, "opening_in_joint")
+				}
+			}
+			for _, c := range corners {
+				if c.a == i && at(c.endA) || c.b == i && at(c.endB) {
+					dropCorner(c, "opening_in_joint")
+				}
+			}
+			w.Edge = drawn[i].Edge
+		}
+		// dropLater drops wall i's later corner, else its last T join.
+		dropLater := func(i int) {
+			for _, c := range slices.Backward(corners) {
+				if c.a == i || c.b == i {
+					dropCorner(c, "too_short")
+					return
+				}
+			}
+			dropJoin(i, len(p.Walls[i].Joins)-1, "too_short")
+		}
+		for _, i := range broken {
+			unjoinWall(i)
+		}
+		broken = nil
 		for _, err := range append(joinErrs, stripErrs...) {
 			if je, ok := err.(*JoinError); ok {
-				dropJoin(index[je.Item], je.Join, string(je.Reason))
+				if i := index[je.Item]; !unbuilt[i] {
+					dropJoin(i, je.Join, string(je.Reason))
+				}
 				continue
 			}
 			ie, ok := err.(*ItemError)
-			if !ok || !errors.Is(ie.Err, errNoLength) {
+			if !ok || errors.Is(ie.Err, errTooMuchMesh) {
 				errs = append(errs, err)
 				continue
 			}
 			i := index[ie.Item]
-			c := -1
-			for k := len(corners) - 1; k >= 0 && c < 0; k-- {
-				if corners[k].a == i || corners[k].b == i {
-					c = k
-				}
-			}
 			switch {
-			case c < 0:
-				dropJoin(i, len(p.Walls[i].Joins)-1, "too_short")
-			case !dropC[c]:
-				dropC[c] = true
-				a, b := p.Walls[corners[c].a], p.Walls[corners[c].b]
-				checks = append(checks, PlanCheck{Kind: CheckUnjoined, Reason: "too_short", Walls: []string{a.ID, b.ID}, At: endPoint(a.Edge, corners[c].endA)})
+			case unbuilt[i]:
+			case errors.Is(ie.Err, errNoLength):
+				dropLater(i)
+			case buildPlanWall(drawn[i], func(string, Wall) {}) == nil:
+				unjoinWall(i)
+			default:
+				errs = append(errs, err)
 			}
 		}
 		if len(dropT) == 0 && len(dropC) == 0 {
@@ -377,12 +422,6 @@ func trimFound(p Plan, failed map[string]bool, drawn []PlanWall, corners []corne
 			}
 			w.Joins = joins
 		}
-		kept = nil
-		for k, c := range corners {
-			if !dropC[k] {
-				kept = append(kept, c)
-			}
-		}
-		corners = kept
+		corners = slices.DeleteFunc(corners, func(c corner) bool { return dropC[c] })
 	}
 }

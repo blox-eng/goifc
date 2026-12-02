@@ -71,6 +71,9 @@ const (
 	// touches the strip. Only a found join is refused for it; it becomes a
 	// check, so it never leaves the package.
 	reasonOpeningInJoint JoinReason = "opening_in_joint"
+	// reasonTooManyJoins: the strip would put the through wall past
+	// maxOpenings openings and strips. Only a found join is refused for it.
+	reasonTooManyJoins JoinReason = "too_many_joins"
 )
 
 // errNoLength refuses a wall whose trims and mitres leave a face no length.
@@ -474,8 +477,8 @@ func joinStrip(it PlanWall, tw trimmedWall, j Join, f face) strip {
 // stripJoins computes the strip of every join of every trimmed partition and
 // runs checks 5 and 6 on it against the trimmed faces, in plan and join
 // order. It then checks each through wall's openings against the strips that
-// passed; with FindJoins, a strip an opening reaches is refused instead, as
-// its join. It returns those strips and every refusal. A through wall stops
+// passed; with FindJoins, a strip an opening reaches, or one past
+// maxOpenings, is refused instead, as its join. It returns those strips and every refusal. A through wall stops
 // taking strips once its openings and strips pass maxOpenings, which bounds
 // each overlap check by maxOpenings; checkStrips then refuses it.
 func stripJoins(p Plan, failed map[string]bool, trims []trimmedWall) ([]strip, []error) {
@@ -521,6 +524,11 @@ func stripJoins(p Plan, failed map[string]bool, trims []trimmedWall) ([]strip, [
 			if !seen {
 				_, _, ops := x.openings(f.wall)
 				n = len(ops)
+			}
+			if p.FindJoins && n >= maxOpenings {
+				errs = append(errs, &JoinError{Item: it.ID, Join: k, Reason: reasonTooManyJoins})
+				used[f.wall] = n
+				continue
 			}
 			if n > maxOpenings {
 				continue

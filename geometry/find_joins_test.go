@@ -2,6 +2,7 @@ package geometry
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"reflect"
 	"testing"
@@ -361,4 +362,64 @@ func TestFoundJoinTooShort(t *testing.T) {
 		t.Fatalf("joins %+v, want %+v", got.Joins, want)
 	}
 	fjSquare(t, got, 2, c2)
+}
+
+// TestFoundJoinSnapPushesDoorOut: p builds alone, but snapping its start
+// onto w's face moves its door to 1.5 mm from its end.
+func TestFoundJoinSnapPushesDoorOut(t *testing.T) {
+	w := fjThrough()
+	p := fjWall("p", [2]float64{4, 0.1985}, [2]float64{4, 3})
+	p.Openings = []Opening{{Offset: 1.9, Width: 0.9, Height: 2.1}}
+	got := fjBuild(t, w, p)
+	c := fjUnjoined(got)
+	if len(c) != 1 || c[0].Reason != "opening_in_joint" || !reflect.DeepEqual(c[0].Walls, []string{"p", "w"}) {
+		t.Fatalf("unjoined checks %+v", c)
+	}
+	if got.Joins != nil {
+		t.Fatalf("joins %+v", got.Joins)
+	}
+	fjSquare(t, got, 1, p)
+}
+
+// TestFoundTTrimPushesDoorOut: p's far end lies 1.5 mm past v's face, so
+// the T trim leaves its door 1.5 mm short of that end. Only that join goes.
+func TestFoundTTrimPushesDoorOut(t *testing.T) {
+	w := fjThrough()
+	v := fjWall("v", [2]float64{0, 3}, [2]float64{8, 3}) // body in y ∈ [2.8, 3]
+	p := fjWall("p", [2]float64{4, 0.2}, [2]float64{4, 2.8015})
+	p.Openings = []Opening{{Offset: 1.7, Width: 0.9, Height: 2.1}}
+	got := fjBuild(t, w, v, p)
+	c := fjUnjoined(got)
+	if len(c) != 1 || c[0].Reason != "opening_in_joint" || !reflect.DeepEqual(c[0].Walls, []string{"p", "v"}) {
+		t.Fatalf("unjoined checks %+v", c)
+	}
+	if want := []FoundJoin{{"p", EndA, "w", "path"}}; !reflect.DeepEqual(got.Joins, want) {
+		t.Fatalf("joins %+v, want %+v", got.Joins, want)
+	}
+	if l := got.Walls[2].Wall.Quantities.Length; math.Abs(l-2.6015) > 1e-9 {
+		t.Fatalf("p's length %v, want its drawn 2.6015", l)
+	}
+}
+
+func TestFoundJoinsTooMany(t *testing.T) {
+	w := fjThrough()
+	w.Edge[1] = [2]float64{400, 0}
+	walls := []PlanWall{w}
+	for k := range 300 {
+		x := 1 + 1.3*float64(k)
+		walls = append(walls, fjWall(fmt.Sprintf("p%d", k), [2]float64{x, 0.2}, [2]float64{x, 3}))
+	}
+	got := fjBuild(t, walls...)
+	if len(got.Joins) != maxOpenings || got.Joins[maxOpenings-1].Wall != fmt.Sprintf("p%d", maxOpenings-1) {
+		t.Fatalf("%d joins, want the first %d", len(got.Joins), maxOpenings)
+	}
+	c := fjUnjoined(got)
+	if len(c) != 300-maxOpenings {
+		t.Fatalf("%d unjoined checks, want %d", len(c), 300-maxOpenings)
+	}
+	for k, x := range c {
+		if x.Reason != "too_many_joins" || x.Walls[0] != fmt.Sprintf("p%d", maxOpenings+k) {
+			t.Fatalf("check %+v", x)
+		}
+	}
 }
