@@ -32,7 +32,7 @@ func TestFindJoinsCorner(t *testing.T) {
 	if !reflect.DeepEqual(got.Joins, want) {
 		t.Fatalf("joins = %+v, want %+v", got.Joins, want)
 	}
-	snapped, _, _, _ := findJoins([]PlanWall{a, b})
+	snapped, _, _, _, _ := findJoins([]PlanWall{a, b})
 	if snapped[1].Edge[0] != [2]float64{4, 0} {
 		t.Fatalf("b starts at %v, want (4, 0)", snapped[1].Edge[0])
 	}
@@ -80,7 +80,7 @@ func TestFindJoinsT(t *testing.T) {
 	w := fjWall("w", [2]float64{0, 0}, [2]float64{8, 0})
 	w.Side = SideRight // grows to y in [0, 0.2]
 	p := fjWall("p", [2]float64{4, 0.2015}, [2]float64{4, 3})
-	snapped, corners, _, _ := findJoins([]PlanWall{w, p})
+	snapped, corners, _, _, _ := findJoins([]PlanWall{w, p})
 	if len(corners) != 0 {
 		t.Fatalf("corners = %+v", corners)
 	}
@@ -100,7 +100,7 @@ func TestFindJoinsCornerBeatsT(t *testing.T) {
 	a := fjWall("a", [2]float64{0, 0}, [2]float64{4, 0})
 	b := fjWall("b", [2]float64{4, 0.001}, [2]float64{4, 3})
 	b.Side = SideRight // a's end B lies within 2 mm of b's end A and of b's face x = 4
-	_, corners, _, _ := findJoins([]PlanWall{a, b})
+	_, corners, _, _, _ := findJoins([]PlanWall{a, b})
 	if want := []corner{{a: 0, b: 1, endA: EndB, endB: EndA}}; !reflect.DeepEqual(corners, want) {
 		t.Fatalf("corners = %+v, want %+v", corners, want)
 	}
@@ -158,7 +158,7 @@ func TestFindJoinsStoreys(t *testing.T) {
 func TestFindJoinsTinyWall(t *testing.T) {
 	a := fjWall("a", [2]float64{0, 0}, [2]float64{4, 0})
 	tiny := fjWall("tiny", [2]float64{4, 0}, [2]float64{4, 0.001})
-	snapped, corners, _, _ := findJoins([]PlanWall{a, tiny})
+	snapped, corners, _, _, _ := findJoins([]PlanWall{a, tiny})
 	if len(corners) != 0 || len(snapped[0].Joins)+len(snapped[1].Joins) != 0 {
 		t.Fatalf("corners %+v snapped %+v", corners, snapped)
 	}
@@ -200,7 +200,7 @@ func TestFindJoinsLoopSnapsBothEnds(t *testing.T) {
 		fjWall("c", [2]float64{4.001, 3}, [2]float64{0, 3}),
 		fjWall("d", [2]float64{0, 3.001}, [2]float64{0, 0.001}),
 	}
-	snapped, corners, _, _ := findJoins(walls)
+	snapped, corners, _, _, _ := findJoins(walls)
 	if len(corners) != 4 {
 		t.Fatalf("corners = %+v", corners)
 	}
@@ -459,7 +459,7 @@ func fjSplitRunJoined(t *testing.T, got Built, want string, aPart, bPart float64
 
 func TestFindJoinsSplitRunT(t *testing.T) {
 	a, b, p := fjSplitRun([2]float64{6, 5}) // p grows to x in [6, 6.15]: on b, flush with the seam
-	snapped, corners, _, _ := findJoins([]PlanWall{a, b, p})
+	snapped, corners, _, _, _ := findJoins([]PlanWall{a, b, p})
 	if len(corners) != 0 || snapped[0].Joins != nil || snapped[1].Joins != nil {
 		t.Fatalf("corners %+v, a and b joins %+v %+v", corners, snapped[0].Joins, snapped[1].Joins)
 	}

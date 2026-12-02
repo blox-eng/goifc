@@ -162,6 +162,7 @@ func BuildPlan(p Plan) (Built, error) {
 		drawn   []PlanWall
 		corners []corner
 		seams   map[[2]int]string
+		runs    [][2]int
 	)
 	if p.FindJoins {
 		for _, it := range p.Walls {
@@ -173,7 +174,7 @@ func BuildPlan(p Plan) (Built, error) {
 			return Built{}, errors.Join(errs...)
 		}
 		drawn = p.Walls
-		p.Walls, corners, out.Checks, seams = findJoins(p.Walls)
+		p.Walls, corners, out.Checks, seams, runs = findJoins(p.Walls)
 	}
 	addWall := func(id string, w Wall) {
 		w.Element.GlobalID = id
@@ -274,7 +275,7 @@ func BuildPlan(p Plan) (Built, error) {
 		}
 		out.Checks = append(out.Checks, wallOverlaps(p.Walls, fps)...)
 		var slivers []PlanCheck
-		out.Spaces, slivers = findSpaces(p.Walls, built, fps, out.Joins, out.Checks)
+		out.Spaces, slivers = findSpaces(p.Walls, built, fps, out.Joins, runs, out.Checks)
 		out.Checks = append(out.Checks, slivers...)
 	}
 	for _, tw := range trims {

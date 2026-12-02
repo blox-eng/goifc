@@ -88,8 +88,10 @@ func finiteEdge(w PlanWall) bool {
 // end on the face; a corner's later end is moved onto the earlier one. Where
 // three ends meet and two run on in line, the third is a T on the run, and
 // seams names, by wall index and end index, the run wall its strip may cross
-// into. Walls are scanned in order, end A before end B.
-func findJoins(walls []PlanWall) (snapped []PlanWall, corners []corner, checks []PlanCheck, seams map[[2]int]string) {
+// into. runs are the pairs of walls, by index, whose ends meet in line; they
+// make no join but bound the same rooms. Walls are scanned in order, end A
+// before end B.
+func findJoins(walls []PlanWall) (snapped []PlanWall, corners []corner, checks []PlanCheck, seams map[[2]int]string, runs [][2]int) {
 	snapped = slices.Clone(walls)
 	n := len(walls)
 	usable := make([]bool, n)
@@ -162,6 +164,7 @@ func findJoins(walls []PlanWall) (snapped []PlanWall, corners []corner, checks [
 			x, y = y, x
 		}
 		state[x.wall][x.end.index()], state[y.wall][y.end.index()] = endStraight, endStraight
+		runs = append(runs, [2]int{x.wall, y.wall})
 		state[t.wall][t.end.index()] = endRunT
 		run[t.wall][t.end.index()] = [2]ref{x, y}
 		for _, m := range members {
@@ -195,6 +198,7 @@ func findJoins(walls []PlanWall) (snapped []PlanWall, corners []corner, checks [
 				switch {
 				case dot < -math.Cos(minJoinAngle):
 					state[i][e.index()], state[o.wall][o.end.index()] = endStraight, endStraight
+					runs = append(runs, [2]int{i, o.wall})
 				case dot <= math.Cos(minJoinAngle):
 					state[i][e.index()], state[o.wall][o.end.index()] = endCorner, endCorner
 					if o.wall > i {
@@ -283,7 +287,7 @@ func findJoins(walls []PlanWall) (snapped []PlanWall, corners []corner, checks [
 			}
 		}
 	}
-	return snapped, corners, checks, seams
+	return snapped, corners, checks, seams, runs
 }
 
 // findRunT finds the face of run wall x or y that end e of wall i, standing

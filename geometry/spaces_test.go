@@ -362,3 +362,76 @@ func TestSpacesManyRooms(t *testing.T) {
 		}
 	}
 }
+
+// spSplitRun is an 8 × 3 box, inside faces measured, whose bottom and top
+// walls are each drawn in two pieces that meet in line at x = 4.
+func spSplitRun(base float64) []PlanWall {
+	walls := []PlanWall{
+		fjWall("b1", [2]float64{0, 0}, [2]float64{4, 0}),
+		fjWall("b2", [2]float64{4, 0}, [2]float64{8, 0}),
+		fjWall("r", [2]float64{8, 0}, [2]float64{8, 3}),
+		fjWall("t1", [2]float64{8, 3}, [2]float64{4, 3}),
+		fjWall("t2", [2]float64{4, 3}, [2]float64{0, 3}),
+		fjWall("l", [2]float64{0, 3}, [2]float64{0, 0}),
+	}
+	for i := range walls {
+		walls[i].Base = base
+	}
+	return walls
+}
+
+func TestSpacesSplitRun(t *testing.T) {
+	got := fjBuild(t, spSplitRun(0)...)
+	if len(got.Spaces) != 1 || len(got.Checks) != 0 {
+		t.Fatalf("spaces %+v checks %+v", got.Spaces, got.Checks)
+	}
+	spNear(t, "Area", got.Spaces[0].Quantities.Area, 24)
+	if want := []string{"b1", "b2", "r", "t1", "t2", "l"}; !reflect.DeepEqual(got.Spaces[0].Walls, want) {
+		t.Fatalf("walls %v, want %v", got.Spaces[0].Walls, want)
+	}
+
+	// p meets each run where its two pieces do; its body grows to +x: [4, 4.2].
+	got = fjBuild(t, append(spSplitRun(0), fjWall("p", [2]float64{4, 0}, [2]float64{4, 3}))...)
+	if len(got.Spaces) != 2 || len(got.Checks) != 0 {
+		t.Fatalf("spaces %+v checks %+v", got.Spaces, got.Checks)
+	}
+	s1, s2 := got.Spaces[0], got.Spaces[1]
+	spNear(t, "s1 Area", s1.Quantities.Area, 12)
+	spNear(t, "s2 Area", s2.Quantities.Area, 3.8*3)
+	if !reflect.DeepEqual(s1.Walls, []string{"b1", "p", "t2", "l"}) || !reflect.DeepEqual(s2.Walls, []string{"b2", "r", "t1", "p"}) {
+		t.Fatalf("walls %v, %v", s1.Walls, s2.Walls)
+	}
+}
+
+func TestSpacesSplitRunRotatedStoreys(t *testing.T) {
+	// The partitioned split box on two storeys, turned 30°.
+	var walls []PlanWall
+	for k, base := range []float64{0, 2.5} {
+		storey := append(spSplitRun(base), fjWall("p", [2]float64{4, 0}, [2]float64{4, 3}))
+		for i := range storey {
+			storey[i].ID = fmt.Sprintf("%s_%d", storey[i].ID, k)
+			storey[i].Base = base
+		}
+		walls = append(walls, storey...)
+	}
+	c, s := math.Cos(math.Pi/6), math.Sin(math.Pi/6)
+	for i := range walls {
+		for k, p := range walls[i].Edge {
+			walls[i].Edge[k] = [2]float64{10 + p[0]*c - p[1]*s, 5 + p[0]*s + p[1]*c}
+		}
+	}
+	got := fjBuild(t, walls...)
+	if len(got.Spaces) != 4 || len(got.Checks) != 0 {
+		t.Fatalf("spaces %+v checks %+v", got.Spaces, got.Checks)
+	}
+	var areas []float64
+	for _, sp := range got.Spaces {
+		areas = append(areas, sp.Quantities.Area)
+	}
+	sort.Float64s(areas)
+	for i, want := range []float64{3.8 * 3, 3.8 * 3, 12, 12} {
+		if math.Abs(areas[i]-want) > 1e-6 {
+			t.Fatalf("areas %v", areas)
+		}
+	}
+}

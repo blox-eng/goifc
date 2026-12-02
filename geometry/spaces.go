@@ -129,12 +129,13 @@ func centroid(ring [][2]float64) [2]float64 {
 const minSpaceArea = 0.1
 
 // findSpaces finds the rooms that joined walls enclose: the holes in the
-// union of each group's footprints, where joins connect a group. A group with
+// union of each group's footprints, where joins and runs (walls that meet in
+// line) connect a group. A group with
 // an overlap check finds none. built holds each wall's edge, span and
 // openings as built, fps its footprint. A hole under minSpaceArea is a
 // sliver check instead, and a boundary that does not close is an open_ring
 // check.
-func findSpaces(walls []PlanWall, built []trimmedWall, fps [][][2]float64, joins []FoundJoin, checks []PlanCheck) ([]BuiltSpace, []PlanCheck) {
+func findSpaces(walls []PlanWall, built []trimmedWall, fps [][][2]float64, joins []FoundJoin, runs [][2]int, checks []PlanCheck) ([]BuiltSpace, []PlanCheck) {
 	index := make(map[string]int, len(walls))
 	parent := make([]int, len(walls))
 	for i, it := range walls {
@@ -149,6 +150,9 @@ func findSpaces(walls []PlanWall, built []trimmedWall, fps [][][2]float64, joins
 	}
 	for _, j := range joins {
 		parent[root(index[j.Wall])] = root(index[j.To])
+	}
+	for _, r := range runs {
+		parent[root(r[0])] = root(r[1])
 	}
 	// Only an overlap inside a group breaks its union; a wall of another
 	// group crossing it does not.
