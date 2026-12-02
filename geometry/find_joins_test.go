@@ -573,3 +573,41 @@ func fjCrowdedOnly(t *testing.T, got Built, walls []string) {
 		t.Fatalf("crowded checks = %+v", crowded)
 	}
 }
+
+func TestFindJoinsRunTKeepsOpenings(t *testing.T) {
+	// An 8 × 6 ring measured on its outer faces, 0.3 m thick inward, its
+	// bottom drawn in two pieces. p is drawn from the outer face, so its end
+	// is trimmed 0.3 m to the run's inner face; its door stays at y 1.0–1.8.
+	ring := []PlanWall{
+		fjWall("b1", [2]float64{0, 0}, [2]float64{4, 0}),
+		fjWall("b2", [2]float64{4, 0}, [2]float64{8, 0}),
+		fjWall("r", [2]float64{8, 0}, [2]float64{8, 6}),
+		fjWall("t", [2]float64{8, 6}, [2]float64{0, 6}),
+		fjWall("l", [2]float64{0, 6}, [2]float64{0, 0}),
+	}
+	for i := range ring {
+		ring[i].Side, ring[i].Thickness = SideRight, 0.3
+	}
+	p := fjWall("p", [2]float64{4, 0}, [2]float64{4, 5.7})
+	p.Openings = []Opening{{Offset: 1, Width: 0.8, Height: 2.1}}
+	got := fjBuild(t, append(ring, p)...)
+	if len(got.Checks) != 0 || len(got.Spaces) != 2 {
+		t.Fatalf("checks %+v spaces %+v", got.Checks, got.Spaces)
+	}
+	for _, b := range got.Walls {
+		if b.ID != "p" {
+			continue
+		}
+		m := b.Wall.Measured
+		if len(m.Openings) != 1 {
+			t.Fatalf("openings %+v", m.Openings)
+		}
+		o := m.Openings[0]
+		from, to := m.Origin[1]+m.U[1]*o.Offset, m.Origin[1]+m.U[1]*(o.Offset+o.Width)
+		if math.Abs(m.Origin[1]-0.3) > 1e-9 || math.Abs(from-1) > 1e-9 || math.Abs(to-1.8) > 1e-9 {
+			t.Fatalf("p starts at y %v, door at y %v–%v; want 0.3, 1.0–1.8", m.Origin[1], from, to)
+		}
+		return
+	}
+	t.Fatal("no wall p")
+}

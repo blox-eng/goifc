@@ -235,6 +235,9 @@ func findJoins(walls []PlanWall) (snapped []PlanWall, corners []corner, checks [
 					}
 					continue
 				}
+				if e == EndA {
+					snapped[i].Openings = keepOpenings(snapped[i], p)
+				}
 				snapped[i].Edge[e.index()] = p
 				snapped[i].Joins = append(snapped[i].Joins, Join{End: e, Wall: walls[j].ID})
 				state[i][e.index()] = endT
@@ -336,6 +339,22 @@ func findRunT(walls []PlanWall, faces [][2]face, overlaps func(i, j int) bool, i
 		partner = y
 	}
 	return j, partner, p, ok
+}
+
+// keepOpenings is w's openings measured from a, a new end A on w's axis, so
+// that they keep their place in the plan. A run-T end can move by the run's
+// thickness, more than the snap that may move an opening.
+func keepOpenings(w PlanWall, a [2]float64) []Opening {
+	if len(w.Openings) == 0 {
+		return w.Openings
+	}
+	u := newWallFrame(w.Edge[0], w.Edge[1], w.Side).u
+	shift := (a[0]-w.Edge[0][0])*u[0] + (a[1]-w.Edge[0][1])*u[1]
+	ops := slices.Clone(w.Openings)
+	for k := range ops {
+		ops[k].Offset -= shift
+	}
+	return ops
 }
 
 // findT finds a face of another wall that end e of wall i lies on, with the
@@ -468,23 +487,28 @@ func trimFound(p Plan, failed map[string]bool, drawn []PlanWall, corners []corne
 				unjoined(reason, p.Walls[c.a], p.Walls[c.b], endPoint(p.Walls[c.a].Edge, c.endA))
 			}
 		}
-		unjoinWall := func(i int) {
+		// unjoinWall reports whether it dropped a join.
+		unjoinWall := func(i int) bool {
 			unbuilt[i] = true
 			w := &p.Walls[i]
 			moved := func(e End) bool { return w.Edge[e.index()] != drawn[i].Edge[e.index()] }
 			all := !moved(EndA) && !moved(EndB)
 			at := func(e End) bool { return all || moved(e) }
+			dropped := false
 			for k, j := range w.Joins {
 				if at(j.End) {
 					dropJoin(i, k, "opening_in_joint", "")
+					dropped = true
 				}
 			}
 			for _, c := range corners {
 				if c.a == i && at(c.endA) || c.b == i && at(c.endB) {
 					dropCorner(c, "opening_in_joint")
+					dropped = true
 				}
 			}
-			w.Edge = drawn[i].Edge
+			w.Edge, w.Openings = drawn[i].Edge, drawn[i].Openings
+			return dropped
 		}
 		// dropLater drops wall i's later corner, else its last T join.
 		dropLater := func(i int) {
@@ -517,8 +541,10 @@ func trimFound(p Plan, failed map[string]bool, drawn []PlanWall, corners []corne
 			case unbuilt[i]:
 			case errors.Is(ie.Err, errNoLength):
 				dropLater(i)
-			case buildPlanWall(drawn[i], func(string, Wall) {}) == nil:
-				unjoinWall(i)
+			// A trim fails only at an end a join moved or mitred, so
+			// unjoinWall always drops one; if it ever drops none, the
+			// error stands rather than vanish. No input is known to reach it.
+			case buildPlanWall(drawn[i], func(string, Wall) {}) == nil && unjoinWall(i):
 			default:
 				errs = append(errs, err)
 			}
@@ -533,6 +559,9 @@ func trimFound(p Plan, failed map[string]bool, drawn []PlanWall, corners []corne
 			for _, k := range slices.Backward(slices.Compact(ks)) {
 				e := joins[k].End.index()
 				w.Edge[e] = drawn[i].Edge[e]
+				if e == EndA.index() {
+					w.Openings = drawn[i].Openings
+				}
 				joins = slices.Delete(joins, k, k+1)
 			}
 			w.Joins = joins
