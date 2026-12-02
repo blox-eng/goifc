@@ -669,7 +669,7 @@ func TestStripCapStopsEarly(t *testing.T) {
 	if errs != nil {
 		t.Fatal(errs)
 	}
-	strips, _ := stripJoins(p, map[string]bool{}, trims)
+	strips, _ := stripJoins(p, map[string]bool{}, trims, nil)
 	on := map[string]int{}
 	for _, s := range strips {
 		on[s.face.wall]++

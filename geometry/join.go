@@ -480,8 +480,10 @@ func joinStrip(it PlanWall, tw trimmedWall, j Join, f face) strip {
 // passed; with FindJoins, a strip an opening reaches, or one past
 // maxOpenings, is refused instead, as its join. It returns those strips and every refusal. A through wall stops
 // taking strips once its openings and strips pass maxOpenings, which bounds
-// each overlap check by maxOpenings; checkStrips then refuses it.
-func stripJoins(p Plan, failed map[string]bool, trims []trimmedWall) ([]strip, []error) {
+// each overlap check by maxOpenings; checkStrips then refuses it. seams
+// names, by wall item and end index, the run wall a found join's strip may
+// cross into (see splitAtSeam); nil for none.
+func stripJoins(p Plan, failed map[string]bool, trims []trimmedWall, seams map[[2]int]string) ([]strip, []error) {
 	x := newJoinTargets(p, failed)
 	x.trims = make(map[int]trimmedWall, len(trims))
 	for _, tw := range trims {
@@ -499,6 +501,7 @@ func stripJoins(p Plan, failed map[string]bool, trims []trimmedWall) ([]strip, [
 	)
 	for _, tw := range trims {
 		it := p.Walls[tw.item]
+	joins:
 		for k, j := range it.Joins {
 			fs, _, built := x.faces(j.Wall)
 			if !built {
@@ -508,43 +511,120 @@ func stripJoins(p Plan, failed map[string]bool, trims []trimmedWall) ([]strip, [
 			if tw.faces[k].measured {
 				f = fs[0]
 			}
-			s := joinStrip(it, tw, j, f)
-			if s.lo < f.start+minDim || s.hi > f.end-minDim || s.top-s.bottom < minDim {
-				errs = append(errs, &JoinError{Item: it.ID, Join: k, Reason: ReasonOffWall})
-				continue
+			parts := []seamPart{{strip: joinStrip(it, tw, j, f)}}
+			if partner, ok := seams[[2]int{tw.item, j.End.index()}]; ok {
+				parts = x.splitAtSeam(it, parts[0].strip, partner)
 			}
-			if p.FindJoins {
-				_, _, ops := x.openings(f.wall)
-				if slices.ContainsFunc(ops, func(o Opening) bool { return openingInStrip(o, s) }) {
-					errs = append(errs, &JoinError{Item: it.ID, Join: k, Reason: reasonOpeningInJoint})
-					continue
+			for _, pt := range parts {
+				s, f := pt.strip, pt.strip.face
+				if s.lo < f.start+minDim && !pt.seamLo || s.hi > f.end-minDim && !pt.seamHi || s.top-s.bottom < minDim {
+					errs = append(errs, &JoinError{Item: it.ID, Join: k, Reason: ReasonOffWall})
+					continue joins
+				}
+				if p.FindJoins {
+					_, _, ops := x.openings(f.wall)
+					if slices.ContainsFunc(ops, func(o Opening) bool { return openingInStrip(o, s) }) {
+						errs = append(errs, &JoinError{Item: it.ID, Join: k, Reason: reasonOpeningInJoint})
+						continue joins
+					}
+				}
+				n, seen := used[f.wall]
+				if !seen {
+					_, _, ops := x.openings(f.wall)
+					n = len(ops)
+					used[f.wall] = n
+				}
+				if p.FindJoins && n >= maxOpenings {
+					errs = append(errs, &JoinError{Item: it.ID, Join: k, Reason: reasonTooManyJoins})
+					continue joins
+				}
+				if n > maxOpenings {
+					continue joins
+				}
+				key := faceKey{f.wall, f.measured}
+				if slices.ContainsFunc(onFace[key], func(i int) bool { return out[i].touches(&s) }) {
+					errs = append(errs, &JoinError{Item: it.ID, Join: k, Reason: ReasonJoinsOverlap})
+					continue joins
 				}
 			}
-			n, seen := used[f.wall]
-			if !seen {
-				_, _, ops := x.openings(f.wall)
-				n = len(ops)
+			for _, pt := range parts {
+				f := pt.strip.face
+				key := faceKey{f.wall, f.measured}
+				onFace[key] = append(onFace[key], len(out))
+				out = append(out, pt.strip)
+				used[f.wall]++
 			}
-			if p.FindJoins && n >= maxOpenings {
-				errs = append(errs, &JoinError{Item: it.ID, Join: k, Reason: reasonTooManyJoins})
-				used[f.wall] = n
-				continue
-			}
-			if n > maxOpenings {
-				continue
-			}
-			key := faceKey{f.wall, f.measured}
-			if slices.ContainsFunc(onFace[key], func(i int) bool { return out[i].touches(&s) }) {
-				errs = append(errs, &JoinError{Item: it.ID, Join: k, Reason: ReasonJoinsOverlap})
-				used[f.wall] = n
-				continue
-			}
-			onFace[key] = append(onFace[key], len(out))
-			out = append(out, s)
-			used[f.wall] = n + 1
 		}
 	}
 	return out, append(errs, x.checkStrips(out)...)
+}
+
+// seamPart is one part of a strip; seamLo or seamHi marks the end that
+// stops at a seam, where the face runs on in the next wall.
+type seamPart struct {
+	strip          strip
+	seamLo, seamHi bool
+}
+
+// splitAtSeam splits strip s of partition it where its face ends and the
+// face of the run wall partner runs on in the same plane: one part on each
+// wall, each stopping at the seam. A part under minDim wide is dropped. When
+// partner's face does not run on from s's, s comes back whole.
+func (x *joinTargets) splitAtSeam(it PlanWall, s strip, partner string) []seamPart {
+	whole := []seamPart{{strip: s}}
+	fs, _, built := x.faces(partner)
+	if !built {
+		return whole
+	}
+	f := s.face
+	at := func(g face, t float64) [2]float64 {
+		return [2]float64{
+			g.origin[0] + g.frame.u[0]*t + g.frame.g[0]*g.offset,
+			g.origin[1] + g.frame.u[1]*t + g.frame.g[1]*g.offset,
+		}
+	}
+	along := func(g face, q [2]float64) float64 {
+		return (q[0]-g.origin[0])*g.frame.u[0] + (q[1]-g.origin[1])*g.frame.u[1]
+	}
+	for _, g := range fs {
+		n, m := f.outward(), g.outward()
+		if n[0]*m[0]+n[1]*m[1] < 1-1e-9 || math.Abs(f.depth(at(g, g.start))) > joinTol || math.Abs(f.depth(at(g, g.end))) > joinTol ||
+			math.Min(f.top, g.top)-math.Max(f.base, g.base) <= joinTol {
+			continue
+		}
+		// seam is where f ends and g starts or ends: the cut along f, and
+		// the part of s beyond it.
+		meets := func(t float64) bool {
+			a := along(g, at(f, t))
+			return math.Abs(a-g.start) <= joinTol || math.Abs(a-g.end) <= joinTol
+		}
+		own, over := s, s
+		var ownPart seamPart
+		switch {
+		case s.hi > f.end-minDim && meets(f.end):
+			own.hi, over.lo = math.Min(s.hi, f.end), f.end
+			ownPart = seamPart{strip: own, seamHi: true}
+		case s.lo < f.start+minDim && meets(f.start):
+			own.lo, over.hi = math.Max(s.lo, f.start), f.start
+			ownPart = seamPart{strip: own, seamLo: true}
+		default:
+			continue
+		}
+		out := []seamPart{ownPart}
+		lo, hi := along(g, at(f, over.lo)), along(g, at(f, over.hi))
+		seamAtLo := ownPart.seamHi == (lo <= hi) // the cut is over.lo when f's part ends at seamHi
+		if lo > hi {
+			lo, hi = hi, lo
+		}
+		if hi-lo >= minDim {
+			out = append(out, seamPart{
+				strip:  strip{face: g, lo: lo, hi: hi, bottom: math.Max(it.Base, g.base), top: math.Min(it.Base+it.Height, g.top)},
+				seamLo: seamAtLo, seamHi: !seamAtLo,
+			})
+		}
+		return out
+	}
+	return whole
 }
 
 // checkStrips refuses, on each through wall, more openings and strips than

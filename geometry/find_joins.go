@@ -58,6 +58,7 @@ const (
 	endStraight
 	endCrowded
 	endT
+	endRunT // a T candidate at the end of a straight run
 )
 
 func (e End) index() int { return int(e) - 1 }
@@ -81,11 +82,13 @@ func finiteEdge(w PlanWall) bool {
 }
 
 // findJoins finds where loose walls meet: corners and T ends. It returns the
-// walls with their ends snapped (the input is not changed), the corners, and
-// the checks. A T end comes back as a Join on its snapped copy, its end on
-// the face; a corner's later end is moved onto the earlier one. Walls are
-// scanned in order, end A before end B.
-func findJoins(walls []PlanWall) (snapped []PlanWall, corners []corner, checks []PlanCheck) {
+// walls with their ends snapped (the input is not changed), the corners, the
+// checks and the seams. A T end comes back as a Join on its snapped copy, its
+// end on the face; a corner's later end is moved onto the earlier one. Where
+// three ends meet and two run on in line, the third is a T on the run, and
+// seams names, by wall index and end index, the run wall its strip may cross
+// into. Walls are scanned in order, end A before end B.
+func findJoins(walls []PlanWall) (snapped []PlanWall, corners []corner, checks []PlanCheck, seams map[[2]int]string) {
 	snapped = slices.Clone(walls)
 	n := len(walls)
 	usable := make([]bool, n)
@@ -131,6 +134,40 @@ func findJoins(walls []PlanWall) (snapped []PlanWall, corners []corner, checks [
 
 	state := make([][2]endState, n)
 	crowded := make([][2][]ref, n)
+	run := make([][2][2]ref, n) // the run each endRunT end stands on
+	// runT reports whether end r and others are three ends at one point, two
+	// of them in line, and marks them so.
+	runT := func(r ref, others []ref) bool {
+		members := append([]ref{r}, others...)
+		if len(members) != 3 || slices.ContainsFunc(others, func(o ref) bool { return len(near(o.wall, o.end)) != 2 }) {
+			return false
+		}
+		third := -1
+		for k := range 3 {
+			x, y := members[(k+1)%3], members[(k+2)%3]
+			u, v := inward(x.wall, x.end), inward(y.wall, y.end)
+			if u[0]*v[0]+u[1]*v[1] < -math.Cos(minJoinAngle) {
+				if third >= 0 {
+					return false
+				}
+				third = k
+			}
+		}
+		if third < 0 {
+			return false
+		}
+		t, x, y := members[third], members[(third+1)%3], members[(third+2)%3]
+		if x.wall > y.wall {
+			x, y = y, x
+		}
+		state[x.wall][x.end.index()], state[y.wall][y.end.index()] = endStraight, endStraight
+		state[t.wall][t.end.index()] = endRunT
+		run[t.wall][t.end.index()] = [2]ref{x, y}
+		for _, m := range members {
+			crowded[m.wall][m.end.index()] = slices.DeleteFunc(slices.Clone(members), func(o ref) bool { return o == m })
+		}
+		return true
+	}
 	for i := range walls {
 		if !usable[i] {
 			continue
@@ -141,6 +178,7 @@ func findJoins(walls []PlanWall) (snapped []PlanWall, corners []corner, checks [
 			}
 			others := near(i, e)
 			switch {
+			case runT(ref{i, e}, others):
 			case len(others) > 1:
 				state[i][e.index()] = endCrowded
 				crowded[i][e.index()] = others
@@ -183,6 +221,24 @@ func findJoins(walls []PlanWall) (snapped []PlanWall, corners []corner, checks [
 			continue
 		}
 		for _, e := range [2]End{EndA, EndB} {
+			if state[i][e.index()] == endRunT {
+				r := run[i][e.index()]
+				j, partner, p, ok := findRunT(snapped, faces, overlaps, i, e, r[0].wall, r[1].wall)
+				if !ok {
+					for _, m := range append(crowded[i][e.index()], ref{i, e}) {
+						state[m.wall][m.end.index()] = endCrowded
+					}
+					continue
+				}
+				snapped[i].Edge[e.index()] = p
+				snapped[i].Joins = append(snapped[i].Joins, Join{End: e, Wall: walls[j].ID})
+				state[i][e.index()] = endT
+				if seams == nil {
+					seams = map[[2]int]string{}
+				}
+				seams[[2]int{i, e.index()}] = walls[partner].ID
+				continue
+			}
 			if state[i][e.index()] != endOpen {
 				continue
 			}
@@ -226,7 +282,55 @@ func findJoins(walls []PlanWall) (snapped []PlanWall, corners []corner, checks [
 			}
 		}
 	}
-	return snapped, corners, checks
+	return snapped, corners, checks, seams
+}
+
+// findRunT finds the face of run wall x or y that end e of wall i, standing
+// inside or on the run's body, runs away from, and the end trimmed onto it
+// along the wall's own axis. Of the two, it takes the wall that holds the
+// larger part of the partition's strip, the earlier on a tie; partner is the
+// other.
+func findRunT(walls []PlanWall, faces [][2]face, overlaps func(i, j int) bool, i int, e End, x, y int) (j, partner int, p [2]float64, ok bool) {
+	it := walls[i]
+	a, b := it.Edge[0], it.Edge[1]
+	end, from := b, a
+	if e == EndA {
+		end, from = a, b
+	}
+	l := math.Hypot(b[0]-a[0], b[1]-a[1])
+	in := [2]float64{(from[0] - end[0]) / l, (from[1] - end[1]) / l}
+	best := -1.0
+	for _, k := range [2]int{x, y} {
+		if !overlaps(i, k) {
+			continue
+		}
+		reach := totalThickness(walls[k].Thickness, walls[k].Layers) + joinTol
+		for _, f := range faces[k] {
+			d := f.depth(end)
+			out := d // how far the end lies outside the face
+			if f.measured {
+				out = -d
+			}
+			n := f.outward()
+			if out > joinTol || out < -reach || in[0]*n[0]+in[1]*n[1] <= 0 ||
+				math.Abs(in[0]*f.frame.u[0]+in[1]*f.frame.u[1]) > math.Cos(minJoinAngle)+1e-12 {
+				continue
+			}
+			s := d / (in[0]*f.frame.g[0] + in[1]*f.frame.g[1])
+			q := [2]float64{end[0] - in[0]*s, end[1] - in[1]*s}
+			edge := it.Edge
+			edge[e.index()] = q
+			st := joinStrip(it, trimmedWall{edge: edge}, Join{End: e}, f)
+			if part := math.Min(st.hi, f.end) - math.Max(st.lo, f.start); part > best {
+				best, j, p, ok = part, k, q, true
+			}
+		}
+	}
+	partner = x
+	if j == x {
+		partner = y
+	}
+	return j, partner, p, ok
 }
 
 // findT finds a face of another wall that end e of wall i lies on, with the
@@ -323,7 +427,7 @@ func foundJoins(walls []PlanWall, corners []corner, snapped []PlanWall) []FoundJ
 //
 // It changes p.Walls, which must be the caller's own, and returns the
 // corners kept, the trims and strips, the errors left and the checks.
-func trimFound(p Plan, failed map[string]bool, drawn []PlanWall, corners []corner, broken []int) ([]corner, []trimmedWall, []strip, []error, []PlanCheck) {
+func trimFound(p Plan, failed map[string]bool, drawn []PlanWall, corners []corner, seams map[[2]int]string, broken []int) ([]corner, []trimmedWall, []strip, []error, []PlanCheck) {
 	index := make(map[string]int, len(p.Walls))
 	for i, w := range p.Walls {
 		index[w.ID] = i
@@ -336,7 +440,7 @@ func trimFound(p Plan, failed map[string]bool, drawn []PlanWall, corners []corne
 		mitres, kept, refused := mitreCorners(p.Walls, corners)
 		corners, checks = kept, append(checks, refused...)
 		trims, joinErrs := trimJoins(p, failed, mitres)
-		strips, stripErrs := stripJoins(p, failed, trims)
+		strips, stripErrs := stripJoins(p, failed, trims, seams)
 		var errs []error
 		dropT := map[int][]int{} // join indices to drop, by wall
 		dropC := map[corner]bool{}

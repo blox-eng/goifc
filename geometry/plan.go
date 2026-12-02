@@ -146,6 +146,7 @@ func BuildPlan(p Plan) (Built, error) {
 		errs    []error
 		drawn   []PlanWall
 		corners []corner
+		seams   map[[2]int]string
 	)
 	if p.FindJoins {
 		for _, it := range p.Walls {
@@ -157,7 +158,7 @@ func BuildPlan(p Plan) (Built, error) {
 			return Built{}, errors.Join(errs...)
 		}
 		drawn = p.Walls
-		p.Walls, corners, out.Checks = findJoins(p.Walls)
+		p.Walls, corners, out.Checks, seams = findJoins(p.Walls)
 	}
 	addWall := func(id string, w Wall) {
 		w.Element.GlobalID = id
@@ -215,7 +216,7 @@ func BuildPlan(p Plan) (Built, error) {
 		for i, it := range p.Walls {
 			snapEdges[i] = it.Edge
 		}
-		corners, trims, strips, trimErrs, unjoined = trimFound(p, failed, drawn, corners, broken)
+		corners, trims, strips, trimErrs, unjoined = trimFound(p, failed, drawn, corners, seams, broken)
 		out.Joins, out.Checks = foundJoins(drawn, corners, p.Walls), append(out.Checks, unjoined...)
 		// A wall that went back to its drawn edge is built again from it.
 		for i, it := range p.Walls {
@@ -234,7 +235,7 @@ func BuildPlan(p Plan) (Built, error) {
 	} else {
 		var joinErrs, stripErrs []error
 		trims, joinErrs = trimJoins(p, failed, nil)
-		strips, stripErrs = stripJoins(p, failed, trims)
+		strips, stripErrs = stripJoins(p, failed, trims, nil)
 		trimErrs = append(joinErrs, stripErrs...)
 	}
 	errs = append(errs, trimErrs...)

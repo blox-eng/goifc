@@ -32,7 +32,7 @@ func TestFindJoinsCorner(t *testing.T) {
 	if !reflect.DeepEqual(got.Joins, want) {
 		t.Fatalf("joins = %+v, want %+v", got.Joins, want)
 	}
-	snapped, _, _ := findJoins([]PlanWall{a, b})
+	snapped, _, _, _ := findJoins([]PlanWall{a, b})
 	if snapped[1].Edge[0] != [2]float64{4, 0} {
 		t.Fatalf("b starts at %v, want (4, 0)", snapped[1].Edge[0])
 	}
@@ -80,7 +80,7 @@ func TestFindJoinsT(t *testing.T) {
 	w := fjWall("w", [2]float64{0, 0}, [2]float64{8, 0})
 	w.Side = SideRight // grows to y in [0, 0.2]
 	p := fjWall("p", [2]float64{4, 0.2015}, [2]float64{4, 3})
-	snapped, corners, _ := findJoins([]PlanWall{w, p})
+	snapped, corners, _, _ := findJoins([]PlanWall{w, p})
 	if len(corners) != 0 {
 		t.Fatalf("corners = %+v", corners)
 	}
@@ -100,7 +100,7 @@ func TestFindJoinsCornerBeatsT(t *testing.T) {
 	a := fjWall("a", [2]float64{0, 0}, [2]float64{4, 0})
 	b := fjWall("b", [2]float64{4, 0.001}, [2]float64{4, 3})
 	b.Side = SideRight // a's end B lies within 2 mm of b's end A and of b's face x = 4
-	_, corners, _ := findJoins([]PlanWall{a, b})
+	_, corners, _, _ := findJoins([]PlanWall{a, b})
 	if want := []corner{{a: 0, b: 1, endA: EndB, endB: EndA}}; !reflect.DeepEqual(corners, want) {
 		t.Fatalf("corners = %+v, want %+v", corners, want)
 	}
@@ -158,7 +158,7 @@ func TestFindJoinsStoreys(t *testing.T) {
 func TestFindJoinsTinyWall(t *testing.T) {
 	a := fjWall("a", [2]float64{0, 0}, [2]float64{4, 0})
 	tiny := fjWall("tiny", [2]float64{4, 0}, [2]float64{4, 0.001})
-	snapped, corners, _ := findJoins([]PlanWall{a, tiny})
+	snapped, corners, _, _ := findJoins([]PlanWall{a, tiny})
 	if len(corners) != 0 || len(snapped[0].Joins)+len(snapped[1].Joins) != 0 {
 		t.Fatalf("corners %+v snapped %+v", corners, snapped)
 	}
@@ -200,7 +200,7 @@ func TestFindJoinsLoopSnapsBothEnds(t *testing.T) {
 		fjWall("c", [2]float64{4.001, 3}, [2]float64{0, 3}),
 		fjWall("d", [2]float64{0, 3.001}, [2]float64{0, 0.001}),
 	}
-	snapped, corners, _ := findJoins(walls)
+	snapped, corners, _, _ := findJoins(walls)
 	if len(corners) != 4 {
 		t.Fatalf("corners = %+v", corners)
 	}
@@ -423,5 +423,130 @@ func TestFoundJoinsTooMany(t *testing.T) {
 		if x.Reason != "too_many_joins" || x.Walls[0] != fmt.Sprintf("p%d", maxOpenings+k) {
 			t.Fatalf("check %+v", x)
 		}
+	}
+}
+
+// fjSplitRun is an outer run split at x = 6 into a and b, 0.367 thick with
+// the body toward +y, and a partition p 0.15 thick from (6, 0) to far.
+func fjSplitRun(far [2]float64) (PlanWall, PlanWall, PlanWall) {
+	a := PlanWall{ID: "a", Edge: [2][2]float64{{0, 0}, {6, 0}}, Height: 2.5, Thickness: 0.367, Side: SideRight}
+	b := PlanWall{ID: "b", Edge: [2][2]float64{{6, 0}, {12, 0}}, Height: 2.5, Thickness: 0.367, Side: SideRight}
+	p := fjWall("p", [2]float64{6, 0}, far)
+	p.Thickness = 0.15
+	return a, b, p
+}
+
+// fjSplitRunJoined checks that p is the only join, at path to want, that
+// a and b lose aPart and bPart metres of strip, and that nothing overlaps or
+// crowds.
+func fjSplitRunJoined(t *testing.T, got Built, want string, aPart, bPart float64) {
+	t.Helper()
+	if w := []FoundJoin{{"p", EndA, want, "path"}}; !reflect.DeepEqual(got.Joins, w) {
+		t.Fatalf("joins = %+v, want %+v", got.Joins, w)
+	}
+	for _, c := range got.Checks {
+		if c.Kind != CheckOpenEnd {
+			t.Fatalf("check %+v", c)
+		}
+	}
+	for i, part := range []float64{aPart, bPart} {
+		q := got.Walls[i].Wall.Quantities
+		if math.Abs(q.OtherJoins-part*2.5) > 1e-9 || q.MeasuredJoins != 0 {
+			t.Errorf("%s: joins %v / %v, want other %v", got.Walls[i].ID, q.MeasuredJoins, q.OtherJoins, part*2.5)
+		}
+	}
+}
+
+func TestFindJoinsSplitRunT(t *testing.T) {
+	a, b, p := fjSplitRun([2]float64{6, 5}) // p grows to x in [6, 6.15]: on b, flush with the seam
+	snapped, corners, _, _ := findJoins([]PlanWall{a, b, p})
+	if len(corners) != 0 || snapped[0].Joins != nil || snapped[1].Joins != nil {
+		t.Fatalf("corners %+v, a and b joins %+v %+v", corners, snapped[0].Joins, snapped[1].Joins)
+	}
+	if want := []Join{{End: EndA, Wall: "b"}}; !reflect.DeepEqual(snapped[2].Joins, want) {
+		t.Fatalf("p joins = %+v, want %+v", snapped[2].Joins, want)
+	}
+	if got := snapped[2].Edge[0]; math.Abs(got[0]-6) > 1e-12 || math.Abs(got[1]-0.367) > 1e-12 {
+		t.Fatalf("p starts at %v, want (6, 0.367)", got)
+	}
+	fjSplitRunJoined(t, fjBuild(t, a, b, p), "b", 0, 0.15)
+
+	p.Side = SideRight // grows to x in [5.85, 6]: on a
+	fjSplitRunJoined(t, fjBuild(t, a, b, p), "a", 0.15, 0)
+}
+
+func TestFindJoinsSplitRunTOffSeam(t *testing.T) {
+	// p leans to -x; at the run face y = 0.367 its strip runs from x =
+	// 6 - 0.2·0.367/5 to there plus 0.15/cos, across the seam, mostly on b.
+	a, b, p := fjSplitRun([2]float64{5.8, 5})
+	lo := 6 - 0.2*0.367/5
+	hi := lo + 0.15*math.Hypot(0.2, 5)/5
+	fjSplitRunJoined(t, fjBuild(t, a, b, p), "b", 6-lo, hi-6)
+
+	a, b, p = fjSplitRun([2]float64{6.2, 5}) // leans to +x
+	p.Side = SideRight                       // so the strip runs from 6.0147 back across the seam, mostly on a
+	hi = 6 + 0.2*0.367/5
+	lo = hi - 0.15*math.Hypot(0.2, 5)/5
+	fjSplitRunJoined(t, fjBuild(t, a, b, p), "a", 6-lo, hi-6)
+}
+
+func TestFindJoinsSplitRunTDoorAtSeam(t *testing.T) {
+	door := func(at float64) []Opening { return []Opening{{Offset: at, Width: 0.9, Height: 2.1}} }
+	for name, tc := range map[string]struct {
+		far      [2]float64
+		onA, onB []Opening
+		through  string
+	}{
+		"door on b under the strip":        {far: [2]float64{6, 5}, onB: door(0.05), through: "b"},
+		"door on a under the partner part": {far: [2]float64{5.8, 5}, onA: door(5.09), through: "b"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, b, p := fjSplitRun(tc.far)
+			a.Openings, b.Openings = tc.onA, tc.onB
+			got := fjBuild(t, a, b, p)
+			c := fjUnjoined(got)
+			if len(c) != 1 || c[0].Reason != "opening_in_joint" || !reflect.DeepEqual(c[0].Walls, []string{"p", tc.through}) {
+				t.Fatalf("unjoined checks %+v", c)
+			}
+			if got.Joins != nil {
+				t.Fatalf("joins %+v", got.Joins)
+			}
+			fjSquare(t, got, 2, p)
+		})
+	}
+}
+
+func TestFindJoinsFourWay(t *testing.T) {
+	got := fjBuild(t,
+		fjWall("a", [2]float64{0, 0}, [2]float64{4, 0}),
+		fjWall("b", [2]float64{4, 0}, [2]float64{8, 0}),
+		fjWall("c", [2]float64{4, 0}, [2]float64{4, 3}),
+		fjWall("d", [2]float64{4, 0}, [2]float64{4, -3}))
+	fjCrowdedOnly(t, got, []string{"a", "b", "c", "d"})
+}
+
+func TestFindJoinsThreeNoRun(t *testing.T) {
+	got := fjBuild(t,
+		fjWall("a", [2]float64{0, 0}, [2]float64{4, 0}),
+		fjWall("b", [2]float64{4, 0}, [2]float64{7, 2}),
+		fjWall("c", [2]float64{4, 0}, [2]float64{4, -3}))
+	fjCrowdedOnly(t, got, []string{"a", "b", "c"})
+}
+
+// fjCrowdedOnly checks that got has no joins and one crowded_corner at
+// (4, 0) naming walls.
+func fjCrowdedOnly(t *testing.T, got Built, walls []string) {
+	t.Helper()
+	if got.Joins != nil {
+		t.Fatalf("joins = %+v, want none", got.Joins)
+	}
+	var crowded []PlanCheck
+	for _, c := range got.Checks {
+		if c.Kind == CheckCrowdedCorner {
+			crowded = append(crowded, c)
+		}
+	}
+	if len(crowded) != 1 || !reflect.DeepEqual(crowded[0].Walls, walls) || crowded[0].At != [2]float64{4, 0} {
+		t.Fatalf("crowded checks = %+v", crowded)
 	}
 }
