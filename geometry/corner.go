@@ -32,11 +32,13 @@ func mitreCorner(a, b PlanWall, endA, endB End) (spanA, spanB wallSpan, err erro
 		return spanA, spanB, &cornerError{Reason: "sides_disagree"}
 	}
 	// Solve ta·ga + s·da = tb·gb + r·db for the far faces' crossing. The
-	// corner angle (15° to 165°) keeps da and db apart.
+	// drawn angle (15° to 165°) is tested before the ends snap, so a snap can
+	// leave da and db in line: then the crossing is at infinity or undefined,
+	// and the negated test refuses its NaN too.
 	rhs := [2]float64{tb*fb.g[0] - ta*fa.g[0], tb*fb.g[1] - ta*fa.g[1]}
 	det := cross2(db, da)
 	s, r := cross2(db, rhs)/det, cross2(da, rhs)/det
-	if math.Hypot(ta, s) > maxMitre*math.Min(ta, tb) {
+	if limit := maxMitre * math.Min(ta, tb); !(math.Hypot(ta, s) <= limit) {
 		return spanA, spanB, &cornerError{Reason: "too_sharp"}
 	}
 	return mitreSpan(a.Edge, endA, s), mitreSpan(b.Edge, endB, r), nil
