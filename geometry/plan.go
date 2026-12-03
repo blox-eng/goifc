@@ -20,6 +20,9 @@ type Plan struct {
 	Rooms []PlanRoom
 	Slabs []PlanSlab
 	Roofs []PlanRoof
+	// FindJoins finds where wall items meet and snaps their ends; a wall item
+	// then states no Joins. Without it the plan builds exactly as stated.
+	FindJoins bool
 }
 
 // PlanWall is one wall item.
@@ -71,6 +74,11 @@ type Built struct {
 	Rooms []BuiltRoom
 	Slabs []BuiltSlab
 	Roofs []BuiltRoof
+	// Joins, Checks and Spaces are filled only when Plan.FindJoins is set.
+	// They are nil both without it and when it finds nothing.
+	Joins  []FoundJoin
+	Checks []PlanCheck
+	Spaces []BuiltSpace
 }
 
 // BuiltRoom is one room item's own quantities, under the item's ID.
@@ -79,8 +87,22 @@ type BuiltRoom struct {
 	Quantities RoomQuantities
 }
 
+// BuiltSpace is a room found from joined walls: Walls are the wall items
+// whose footprints bound it, in ring order from Outline's first point, its
+// lowest-leftmost. Outline is counter-clockwise. Its quantities are not a
+// room item's: Area is net of the partitions that stand in it, Perimeter runs
+// round them, NetPerimeter is Perimeter less the doors (sill 0) on the ring,
+// and Volume is Area × the lowest top less the highest base of its walls.
+type BuiltSpace struct {
+	ID         string
+	Walls      []string
+	Outline    [][2]float64
+	Quantities RoomQuantities
+}
+
 // RoomQuantities measure the floor inside a room's walls, on the room side.
-// The area is gross: a partition standing in the room does not come off it.
+// For a room item the area is gross: a partition standing in the room does
+// not come off it. A BuiltSpace measures its own way.
 type RoomQuantities struct {
 	Area         float64 // m²
 	Perimeter    float64 // m, along the walls' room-side faces
@@ -122,7 +144,8 @@ func (e *ItemError) Unwrap() error { return e.Err }
 // area. A bad or repeated ID is refused alone, before anything is
 // built: one *ItemError per ID. Otherwise it returns every refusal at once
 // and no elements: an item's own refusal as an *ItemError, a refused join as
-// a *JoinError.
+// a *JoinError. A found join that cannot be built is left unbuilt, its ends
+// square, with an unjoined check; only the plan-size limits still refuse.
 func BuildPlan(p Plan) (Built, error) {
 	if n := len(p.Walls) + len(p.Rooms) + len(p.Slabs) + len(p.Roofs); n > maxPlanItems {
 		return Built{}, fmt.Errorf("%d items, over the %d limit", n, maxPlanItems)
@@ -135,9 +158,25 @@ func BuildPlan(p Plan) (Built, error) {
 	}
 
 	var (
-		out  Built
-		errs []error
+		out     Built
+		errs    []error
+		drawn   []PlanWall
+		corners []corner
+		seams   map[[2]int]string
+		runs    [][2]int
 	)
+	if p.FindJoins {
+		for _, it := range p.Walls {
+			if len(it.Joins) > 0 {
+				errs = append(errs, &ItemError{Item: it.ID, Err: errors.New("joins are found; do not state them")})
+			}
+		}
+		if errs != nil {
+			return Built{}, errors.Join(errs...)
+		}
+		drawn = p.Walls
+		p.Walls, corners, out.Checks, seams, runs = findJoins(p.Walls)
+	}
 	addWall := func(id string, w Wall) {
 		w.Element.GlobalID = id
 		out.Walls = append(out.Walls, BuiltWall{ID: id, Wall: w})
@@ -152,9 +191,15 @@ func BuildPlan(p Plan) (Built, error) {
 	}
 	failed := map[string]bool{}
 	wallAt := make([]int, len(p.Walls)) // where each wall item's walls start in out.Walls
+	var broken []int                    // wall items a found join breaks, built as drawn
 	for i, it := range p.Walls {
 		wallAt[i] = len(out.Walls)
-		if err := buildPlanWall(it, addWall); err != nil {
+		err := buildPlanWall(it, addWall)
+		if err != nil && p.FindJoins && it.Edge != drawn[i].Edge && buildPlanWall(drawn[i], addWall) == nil {
+			broken = append(broken, i)
+			continue
+		}
+		if err != nil {
 			errs = append(errs, &ItemError{Item: it.ID, Err: err})
 			failed[it.ID] = true
 		}
@@ -177,12 +222,62 @@ func BuildPlan(p Plan) (Built, error) {
 			errs = append(errs, &ItemError{Item: it.ID, Err: err})
 		}
 	}
-	trims, joinErrs := trimJoins(p, failed)
-	strips, stripErrs := stripJoins(p, failed, trims)
-	errs = append(errs, joinErrs...)
-	errs = append(errs, stripErrs...)
+	var (
+		trims    []trimmedWall
+		strips   []strip
+		trimErrs []error
+	)
+	if p.FindJoins {
+		var unjoined []PlanCheck
+		snapEdges := make([][2][2]float64, len(p.Walls))
+		for i, it := range p.Walls {
+			snapEdges[i] = it.Edge
+		}
+		corners, trims, strips, trimErrs, unjoined = trimFound(p, failed, drawn, corners, seams, broken)
+		out.Joins, out.Checks = foundJoins(drawn, corners, p.Walls), append(out.Checks, unjoined...)
+		// A wall that went back to its drawn edge is built again from it.
+		for i, it := range p.Walls {
+			if it.Edge == snapEdges[i] || failed[it.ID] {
+				continue
+			}
+			k := wallAt[i]
+			if err := buildPlanWall(it, func(id string, w Wall) {
+				w.Element.GlobalID = id
+				out.Walls[k] = BuiltWall{ID: id, Wall: w}
+				k++
+			}); err != nil {
+				trimErrs = append(trimErrs, &ItemError{Item: it.ID, Err: err})
+			}
+		}
+	} else {
+		var joinErrs, stripErrs []error
+		trims, joinErrs = trimJoins(p, failed, nil)
+		strips, stripErrs = stripJoins(p, failed, trims, nil)
+		trimErrs = append(joinErrs, stripErrs...)
+	}
+	errs = append(errs, trimErrs...)
 	if errs != nil {
 		return Built{}, errors.Join(errs...)
+	}
+	if p.FindJoins {
+		trimmed := make(map[int]trimmedWall, len(trims))
+		for _, tw := range trims {
+			trimmed[tw.item] = tw
+		}
+		fps := make([][][2]float64, len(p.Walls))
+		built := make([]trimmedWall, len(p.Walls))
+		for i, it := range p.Walls {
+			tw, ok := trimmed[i]
+			if !ok {
+				l := math.Hypot(it.Edge[1][0]-it.Edge[0][0], it.Edge[1][1]-it.Edge[0][1])
+				tw = trimmedWall{item: i, edge: it.Edge, span: wallSpan{l, 0, l}, ops: it.Openings}
+			}
+			built[i], fps[i] = tw, footprint(it, tw.edge, tw.span)
+		}
+		out.Checks = append(out.Checks, wallOverlaps(p.Walls, fps)...)
+		var slivers []PlanCheck
+		out.Spaces, slivers = findSpaces(p.Walls, built, fps, out.Joins, runs, out.Checks)
+		out.Checks = append(out.Checks, slivers...)
 	}
 	for _, tw := range trims {
 		for j, w := range buildTrimmed(p.Walls[tw.item], tw) {

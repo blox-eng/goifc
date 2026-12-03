@@ -665,11 +665,11 @@ func TestStripCapStopsEarly(t *testing.T) {
 		t.Errorf("refused %v, want T1 and T2", refused)
 	}
 
-	trims, errs := trimJoins(p, map[string]bool{})
+	trims, errs := trimJoins(p, map[string]bool{}, nil)
 	if errs != nil {
 		t.Fatal(errs)
 	}
-	strips, _ := stripJoins(p, map[string]bool{}, trims)
+	strips, _ := stripJoins(p, map[string]bool{}, trims, nil)
 	on := map[string]int{}
 	for _, s := range strips {
 		on[s.face.wall]++

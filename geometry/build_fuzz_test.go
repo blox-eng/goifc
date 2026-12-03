@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"encoding/xml"
 	"errors"
+	"fmt"
 	"io"
 	"math"
+	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -456,6 +459,123 @@ func FuzzBuildRoofLayers(f *testing.F) {
 			meshAgrees(t, r.Element, q.Volume, 2*q.SlopeArea+2*q.PlanArea, 0,
 				q.SlopeArea, q.PlanArea, q.Volume, q.Eaves, q.Ridge, q.Hip, q.Valley, q.Verge, q.Top)
 			roofTrue(t, r, ringSize(outline), pitch)
+		}
+	})
+}
+
+// foundJoinsWalls turns fuzzed bytes into 2 to 8 walls on a 0.25 m grid: four
+// bytes of coordinates, one of side and thickness each.
+func foundJoinsWalls(data []byte) []PlanWall {
+	n := len(data) / 6
+	if n < 2 {
+		return nil
+	}
+	n = min(n, 8)
+	walls := make([]PlanWall, n)
+	for i := range walls {
+		d := data[i*6 : i*6+6]
+		pt := func(b byte) float64 { return float64(b%33) * 0.25 }
+		walls[i] = PlanWall{
+			ID:        fmt.Sprintf("w%d", i+1),
+			Edge:      [2][2]float64{{pt(d[0]), pt(d[1])}, {pt(d[2]), pt(d[3])}},
+			Height:    2.5,
+			Thickness: []float64{0.1, 0.2, 0.3}[int(d[5]>>1)%3],
+			Side:      Side(d[4]%2) + SideLeft,
+		}
+	}
+	return walls
+}
+
+func wallEnd(w PlanWall, e End) (p, away [2]float64) {
+	if e == EndA {
+		return w.Edge[0], [2]float64{w.Edge[1][0] - w.Edge[0][0], w.Edge[1][1] - w.Edge[0][1]}
+	}
+	return w.Edge[1], [2]float64{w.Edge[0][0] - w.Edge[1][0], w.Edge[0][1] - w.Edge[1][1]}
+}
+
+// endAccounted reports whether FindJoins said something about one wall end: a
+// join, a check that names the wall, or a straight run through the end.
+func endAccounted(walls []PlanWall, i int, e End, got Built) bool {
+	id := walls[i].ID
+	for _, j := range got.Joins {
+		if j.Wall == id && j.End == e {
+			return true
+		}
+	}
+	for _, c := range got.Checks {
+		if c.Kind == CheckOverlap || c.Kind == CheckSliver || c.Kind == CheckOpenRing {
+			continue
+		}
+		if slices.Contains(c.Walls, id) {
+			return true
+		}
+	}
+	p, away := wallEnd(walls[i], e)
+	for k, o := range walls {
+		for _, oe := range []End{EndA, EndB} {
+			if k == i || math.Hypot(o.Edge[1][0]-o.Edge[0][0], o.Edge[1][1]-o.Edge[0][1]) <= joinTol {
+				continue
+			}
+			q, oaway := wallEnd(o, oe)
+			if math.Hypot(p[0]-q[0], p[1]-q[1]) > joinTol {
+				continue
+			}
+			cos := (away[0]*oaway[0] + away[1]*oaway[1]) / (math.Hypot(away[0], away[1]) * math.Hypot(oaway[0], oaway[1]))
+			if cos < -0.96 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func FuzzFindJoins(f *testing.F) {
+	seed := func(walls ...[6]byte) {
+		var b []byte
+		for _, w := range walls {
+			b = append(b, w[:]...)
+		}
+		f.Add(b)
+	}
+	// Coordinates are quarter metres: 16 is 4 m.
+	seed([6]byte{0, 0, 16, 0, 1, 2}, [6]byte{16, 0, 16, 12, 1, 2})                                                           // a corner
+	seed([6]byte{0, 0, 16, 0, 1, 2}, [6]byte{16, 0, 32, 0, 1, 2})                                                            // a straight run
+	seed([6]byte{0, 0, 16, 0, 1, 2}, [6]byte{16, 0, 16, 12, 1, 2}, [6]byte{16, 0, 32, 0, 1, 2}, [6]byte{16, 0, 16, 8, 2, 2}) // a crowded corner
+	seed([6]byte{0, 0, 32, 0, 1, 2}, [6]byte{16, 0, 16, 12, 1, 2})                                                           // a T
+	seed([6]byte{0, 0, 16, 0, 1, 2}, [6]byte{16, 0, 32, 0, 1, 2}, [6]byte{16, 0, 16, 12, 1, 2})                              // a split-run T
+	seed([6]byte{0, 0, 16, 0, 1, 2}, [6]byte{16, 1, 16, 12, 1, 2})                                                           // an open end
+	seed([6]byte{0, 0, 16, 0, 1, 2}, [6]byte{16, 0, 16, 12, 1, 2}, [6]byte{16, 12, 0, 12, 1, 2}, [6]byte{0, 12, 0, 0, 1, 2}) // a closed room
+	seed([6]byte{0, 0, 16, 0, 1, 2}, [6]byte{8, 0, 24, 0, 1, 2})                                                             // an overlap
+	f.Fuzz(func(t *testing.T, data []byte) {
+		walls := foundJoinsWalls(data)
+		if walls == nil {
+			return
+		}
+		if _, err := BuildPlan(Plan{Walls: walls}); err != nil {
+			return
+		}
+		got, err := BuildPlan(Plan{Walls: walls, FindJoins: true})
+		if err != nil {
+			t.Fatalf("builds without FindJoins, not with it: %v", err)
+		}
+		again, err := BuildPlan(Plan{Walls: walls, FindJoins: true})
+		if err != nil || !reflect.DeepEqual(got, again) {
+			t.Fatalf("two runs differ (err %v)", err)
+		}
+		for _, s := range got.Spaces {
+			if !(s.Quantities.Area >= minSpaceArea) {
+				t.Fatalf("space %s has area %v", s.ID, s.Quantities.Area)
+			}
+		}
+		for i, w := range walls {
+			if math.Hypot(w.Edge[1][0]-w.Edge[0][0], w.Edge[1][1]-w.Edge[0][1]) <= joinTol {
+				continue
+			}
+			for _, e := range []End{EndA, EndB} {
+				if !endAccounted(walls, i, e, got) {
+					t.Fatalf("end %d of %s is in no join and no check\njoins %+v\nchecks %+v", e, w.ID, got.Joins, got.Checks)
+				}
+			}
 		}
 	})
 }

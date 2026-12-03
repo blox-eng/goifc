@@ -441,6 +441,9 @@
         },
         "preview": {
           "type": "boolean"
+        },
+        "findJoins": {
+          "type": "boolean"
         }
       },
       "additionalProperties": false,
@@ -742,6 +745,122 @@
             "required": [
               "id",
               "quantities"
+            ]
+          }
+        },
+        "joins": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "wall": {
+                "type": "string"
+              },
+              "end": {
+                "enum": [
+                  "a",
+                  "b"
+                ]
+              },
+              "to": {
+                "type": "string"
+              },
+              "at": {
+                "enum": [
+                  "start",
+                  "end",
+                  "path"
+                ]
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "wall",
+              "end",
+              "to",
+              "at"
+            ]
+          }
+        },
+        "spaces": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "walls": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "outline": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                }
+              },
+              "quantities": {
+                "$ref": "#/$defs/roomQuantities"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "walls",
+              "outline",
+              "quantities"
+            ]
+          }
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "open_end",
+                  "overlap",
+                  "unjoined",
+                  "crowded_corner",
+                  "sliver",
+                  "open_ring"
+                ]
+              },
+              "reason": {
+                "type": "string"
+              },
+              "walls": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "at": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "gap": {
+                "type": "number"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "walls",
+              "at"
             ]
           }
         },

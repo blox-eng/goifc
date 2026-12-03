@@ -20,6 +20,8 @@ type buildRequest struct {
 	Slabs   []slabItem `json:"slabs"`
 	Roofs   []roofItem `json:"roofs"`
 	Preview bool       `json:"preview"`
+
+	FindJoins bool `json:"findJoins"`
 }
 
 type wallItem struct {
@@ -84,6 +86,9 @@ type built struct {
 	OK           bool        `json:"ok"`
 	Walls        []wallOut   `json:"walls"`
 	Rooms        []roomOut   `json:"rooms,omitempty"`
+	Joins        *[]joinOut  `json:"joins,omitempty"`
+	Spaces       *[]spaceOut `json:"spaces,omitempty"`
+	Checks       *[]checkOut `json:"checks,omitempty"`
 	Slabs        []slabOut   `json:"slabs"`
 	Roofs        []roofOut   `json:"roofs,omitempty"`
 	Preview      *previewOut `json:"preview,omitempty"`
@@ -98,6 +103,28 @@ type wallOut struct {
 type roomOut struct {
 	ID         string         `json:"id"`
 	Quantities roomQuantities `json:"quantities"`
+}
+
+type joinOut struct {
+	Wall string       `json:"wall"`
+	End  geometry.End `json:"end"`
+	To   string       `json:"to"`
+	At   string       `json:"at"`
+}
+
+type spaceOut struct {
+	ID         string         `json:"id"`
+	Walls      []string       `json:"walls"`
+	Outline    [][2]float64   `json:"outline"`
+	Quantities roomQuantities `json:"quantities"`
+}
+
+type checkOut struct {
+	Kind   string     `json:"kind"`
+	Reason string     `json:"reason,omitempty"`
+	Walls  []string   `json:"walls"`
+	At     [2]float64 `json:"at"`
+	Gap    float64    `json:"gap,omitempty"`
 }
 
 type roomQuantities struct {
@@ -224,6 +251,20 @@ func Build(version string, request []byte) (answer []byte, glb []byte) {
 		q := r.Quantities
 		out.Rooms = append(out.Rooms, roomOut{ID: r.ID, Quantities: roomQuantities{Area: q.Area, Perimeter: q.Perimeter, NetPerimeter: q.NetPerimeter, Volume: q.Volume}})
 	}
+	if req.FindJoins {
+		// Pointers to empty slices: a build that ran and found nothing says [].
+		out.Joins, out.Spaces, out.Checks = &[]joinOut{}, &[]spaceOut{}, &[]checkOut{}
+	}
+	for _, j := range b.Joins {
+		*out.Joins = append(*out.Joins, joinOut(j))
+	}
+	for _, sp := range b.Spaces {
+		q := sp.Quantities
+		*out.Spaces = append(*out.Spaces, spaceOut{ID: sp.ID, Walls: sp.Walls, Outline: sp.Outline, Quantities: roomQuantities{Area: q.Area, Perimeter: q.Perimeter, NetPerimeter: q.NetPerimeter, Volume: q.Volume}})
+	}
+	for _, c := range b.Checks {
+		*out.Checks = append(*out.Checks, checkOut{Kind: c.Kind, Reason: c.Reason, Walls: c.Walls, At: c.At, Gap: c.Gap})
+	}
 	for _, s := range b.Slabs {
 		slabs = append(slabs, s.Slab)
 		q := s.Slab.Quantities
@@ -309,7 +350,7 @@ func countElements(req buildRequest) int {
 // one. It returns every refusal at once.
 func toPlan(req buildRequest) (geometry.Plan, []Error) {
 	var (
-		p    geometry.Plan
+		p    = geometry.Plan{FindJoins: req.FindJoins}
 		errs []Error
 	)
 	refuse := func(id string, err error) {
