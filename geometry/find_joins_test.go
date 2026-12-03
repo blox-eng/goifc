@@ -683,3 +683,28 @@ func TestFoundCornerMeshCapIsUnjoined(t *testing.T) {
 		t.Fatalf("check %+v", c)
 	}
 }
+
+// TestFoundTAfterRestoredWall: b's start snaps onto a's end, which leaves the
+// two in line, so the corner is refused; b is then built as drawn. p's T on
+// b was trimmed against b's snapped face, and must be trimmed again against
+// the face b is built with, where it does not land: an unjoined check, not
+// a join listed against a face that is not there.
+func TestFoundTAfterRestoredWall(t *testing.T) {
+	a := PlanWall{ID: "a", Edge: [2][2]float64{{0, 0}, {4, 0}}, Side: SideRight, Thickness: 0.2, Height: 2.5}
+	b := PlanWall{ID: "b", Edge: [2][2]float64{{4, 0.0015}, {4.004, 0}}, Side: SideRight, Thickness: 0.2, Height: 2.5,
+		Openings: []Opening{{Offset: 0.0021, Width: 0.001, Height: 0.5}}}
+	p := PlanWall{ID: "p", Edge: [2][2]float64{{4.0011, 0.2}, {4.0011, 2}}, Side: SideLeft, Thickness: 0.0011, Base: 1.5, Height: 1}
+	got := fjBuild(t, a, b, p)
+	if got.Joins != nil {
+		t.Fatalf("joins = %+v, want none", got.Joins)
+	}
+	found := false
+	for _, c := range fjUnjoined(got) {
+		if reflect.DeepEqual(c.Walls, []string{"p", "b"}) && c.Reason == "not_on_face" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("unjoined %+v, want p on b not_on_face", fjUnjoined(got))
+	}
+}

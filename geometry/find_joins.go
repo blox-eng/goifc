@@ -479,7 +479,8 @@ func foundJoins(walls []PlanWall, corners []corner, snapped []PlanWall) []FoundJ
 // trimFound trims and strips p's walls, as trimJoins and stripJoins do, with
 // the found corners mitred. Each found join that cannot be built becomes an
 // unjoined check and is dropped, and the walls are trimmed again; each round
-// drops at least one join, so it ends.
+// drops a join or puts a wall back to drawn, which nothing undoes, so it
+// ends.
 //   - A corner that cannot be mitred leaves corners, as mitreCorners finds.
 //   - A refused T join leaves its wall's Joins, and its end goes back to
 //     where drawn has it.
@@ -511,6 +512,9 @@ func trimFound(p Plan, failed map[string]bool, drawn []PlanWall, corners []corne
 		dropT := map[int][]int{} // join indices to drop, by wall
 		dropC := map[corner]bool{}
 		unbuilt := map[int]bool{}
+		// restored is whether a wall went back to drawn this round; the
+		// trims of the walls joined to it then need doing again.
+		restored := false
 		// dropJoin drops join k of wall i; also, when set, is a third wall
 		// the refusal is about.
 		dropJoin := func(i, k int, reason, also string) {
@@ -549,7 +553,9 @@ func trimFound(p Plan, failed map[string]bool, drawn []PlanWall, corners []corne
 					dropped = true
 				}
 			}
-			w.Edge, w.Openings = drawn[i].Edge, drawn[i].Openings
+			if w.Edge != drawn[i].Edge || !slices.Equal(w.Openings, drawn[i].Openings) {
+				w.Edge, w.Openings, restored = drawn[i].Edge, drawn[i].Openings, true
+			}
 			return dropped
 		}
 		// dropLater drops wall i's later corner, else its last T join.
@@ -597,7 +603,7 @@ func trimFound(p Plan, failed map[string]bool, drawn []PlanWall, corners []corne
 				errs = append(errs, err)
 			}
 		}
-		if len(dropT) == 0 && len(dropC) == 0 {
+		if len(dropT) == 0 && len(dropC) == 0 && !restored {
 			return corners, trims, strips, errs, checks
 		}
 		for i, ks := range dropT {
