@@ -8,6 +8,10 @@ Notable changes to goifc. The API is unstable pre-1.0 — breaking changes land 
 
 ## Unreleased
 
+### Added
+
+- **Joined walls.** `BuildPlan` can join loose walls: corners mitre, T-junctions butt, the rooms they enclose come back with their area, perimeter and volume, and open ends, overlaps and joins it cannot build come back as checks. (plan-level part of #102, #103)
+
 ## v0.24.1 — 2026-11-25
 
 ### Fixed
