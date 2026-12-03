@@ -638,3 +638,24 @@ func TestFindJoinsTMovesAtMostTol(t *testing.T) {
 		t.Fatalf("joins = %+v, want one T", got.Joins)
 	}
 }
+
+// TestFindJoinsRunTNeedsOneCluster: four ends on a 1.5 mm square. Each end is
+// within 2 mm of its two neighbours but not of the end across the diagonal,
+// so no three of them are one point. No end may be given a run role twice.
+func TestFindJoinsRunTNeedsOneCluster(t *testing.T) {
+	const d = 0.0015
+	walls := []PlanWall{
+		fjWall("a", [2]float64{0, 0}, [2]float64{4, 0}),
+		fjWall("b", [2]float64{4 + d, 0}, [2]float64{8, 0}),
+		fjWall("c", [2]float64{4 + d, d}, [2]float64{4 + d, 3}),
+		fjWall("d", [2]float64{4, d}, [2]float64{1, 3}),
+	}
+	_, corners, _, _, runs := findJoins(walls)
+	if len(runs) != 0 || len(corners) != 0 {
+		t.Fatalf("runs %v corners %+v, want none", runs, corners)
+	}
+	got := fjBuild(t, walls...)
+	if got.Joins != nil {
+		t.Fatalf("joins = %+v, want none", got.Joins)
+	}
+}

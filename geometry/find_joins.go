@@ -138,11 +138,17 @@ func findJoins(walls []PlanWall) (snapped []PlanWall, corners []corner, checks [
 	state := make([][2]endState, n)
 	crowded := make([][2][]ref, n)
 	run := make([][2][2]ref, n) // the run each endRunT end stands on
-	// runT reports whether end r and others are three ends at one point, two
-	// of them in line, and marks them so.
+	// runT reports whether end r and others are three unclaimed ends at one
+	// point, all within joinTol of each other, two of them in line, and marks
+	// them so.
 	runT := func(r ref, others []ref) bool {
 		members := append([]ref{r}, others...)
-		if len(members) != 3 || slices.ContainsFunc(others, func(o ref) bool { return len(near(o.wall, o.end)) != 2 }) {
+		if len(members) != 3 || slices.ContainsFunc(others, func(o ref) bool {
+			return len(near(o.wall, o.end)) != 2 || state[o.wall][o.end.index()] != endOpen
+		}) {
+			return false
+		}
+		if p, q := point(others[0].wall, others[0].end), point(others[1].wall, others[1].end); math.Hypot(p[0]-q[0], p[1]-q[1]) > joinTol {
 			return false
 		}
 		third := -1
