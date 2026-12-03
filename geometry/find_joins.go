@@ -438,7 +438,8 @@ func openEndGap(walls []PlanWall, faces [][2]face, boxes []faceBox, usable []boo
 	p := endPoint(walls[i].Edge, e)
 	best := math.Inf(1)
 	for j := range walls {
-		if j == i || !usable[j] || boxes[j].dist(p) > math.Min(best, openEndReach) || !overlaps(i, j) {
+		// The slack keeps a face whose box distance rounds above an equal best.
+		if j == i || !usable[j] || boxes[j].dist(p) > math.Min(best, openEndReach)+1e-9 || !overlaps(i, j) {
 			continue
 		}
 		for _, f := range faces[j] {
