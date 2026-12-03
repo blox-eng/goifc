@@ -98,13 +98,17 @@ func TestFindJoinsT(t *testing.T) {
 
 func TestFindJoinsCornerBeatsT(t *testing.T) {
 	a := fjWall("a", [2]float64{0, 0}, [2]float64{4, 0})
-	b := fjWall("b", [2]float64{4, 0.001}, [2]float64{4, 3})
-	b.Side = SideRight // a's end B lies within 2 mm of b's end A and of b's face x = 4
+	b := fjWall("b", [2]float64{4, -1}, [2]float64{4, 3}) // measured face x = 4 faces a, body at x > 4
+	// With b's end far away, a's end B is a T on b's face.
+	if got := fjBuild(t, a, b); !reflect.DeepEqual(got.Joins, []FoundJoin{{"a", EndB, "b", "path"}}) {
+		t.Fatalf("joins = %+v, want a T; checks %+v", got.Joins, got.Checks)
+	}
+	// Moved to 1 mm from a's end, along the same face, it is a corner instead.
+	b.Edge[0] = [2]float64{4, -0.001}
 	_, corners, _, _, _ := findJoins([]PlanWall{a, b})
 	if want := []corner{{a: 0, b: 1, endA: EndB, endB: EndA}}; !reflect.DeepEqual(corners, want) {
 		t.Fatalf("corners = %+v, want %+v", corners, want)
 	}
-	a.Side = SideRight // so the corner agrees on its sides, and builds
 	got := fjBuild(t, a, b)
 	want := []FoundJoin{{"a", EndB, "b", "start"}, {"b", EndA, "a", "end"}}
 	if !reflect.DeepEqual(got.Joins, want) {
@@ -117,27 +121,22 @@ func TestFindJoinsOpenEnd(t *testing.T) {
 	if got.Joins != nil || len(got.Checks) != 4 {
 		t.Fatalf("joins %+v checks %+v", got.Joins, got.Checks)
 	}
-	gaps := map[string]float64{"a": 0, "b": 0}
+	// One check per end, keyed by wall and point, with its gap.
+	want := map[string]float64{"a@[0 0]": 0, "a@[4 0]": 0.05, "b@[4.05 0]": 0.05, "b@[4.05 3]": 0}
+	seen := map[string]bool{}
 	for _, c := range got.Checks {
 		if c.Kind != CheckOpenEnd || len(c.Walls) != 1 {
 			t.Fatalf("check %+v", c)
 		}
-	}
-	for _, c := range got.Checks {
-		switch {
-		case c.Walls[0] == "a" && c.At == [2]float64{4, 0}, c.Walls[0] == "b" && c.At == [2]float64{4.05, 0}:
-			if math.Abs(c.Gap-0.05) > 1e-12 {
-				t.Errorf("%+v: gap, want 0.05", c)
-			}
-		default:
-			if c.Gap != 0 {
-				t.Errorf("%+v: gap, want 0", c)
-			}
+		key := fmt.Sprintf("%s@%v", c.Walls[0], c.At)
+		gap, ok := want[key]
+		if !ok || seen[key] {
+			t.Fatalf("check %+v: unexpected or repeated", c)
 		}
-		gaps[c.Walls[0]]++
-	}
-	if gaps["a"] != 2 || gaps["b"] != 2 {
-		t.Fatalf("checks per wall = %v", gaps)
+		seen[key] = true
+		if math.Abs(c.Gap-gap) > 1e-12 {
+			t.Errorf("%+v: gap, want %v", c, gap)
+		}
 	}
 }
 

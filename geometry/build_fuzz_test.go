@@ -563,7 +563,7 @@ func FuzzFindJoins(f *testing.F) {
 			t.Fatalf("two runs differ (err %v)", err)
 		}
 		for _, s := range got.Spaces {
-			if !(s.Quantities.Area > 0.1) {
+			if !(s.Quantities.Area >= minSpaceArea) {
 				t.Fatalf("space %s has area %v", s.ID, s.Quantities.Area)
 			}
 		}
