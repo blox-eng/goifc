@@ -659,3 +659,28 @@ func TestFindJoinsRunTNeedsOneCluster(t *testing.T) {
 		t.Fatalf("joins = %+v, want none", got.Joins)
 	}
 }
+
+// TestFoundCornerMeshCapIsUnjoined: a fits the mesh cap exactly as drawn,
+// but its mitre adds a grid column at the far face's new end, which passes
+// the cap. The corner is refused as an unjoined check, both walls stay
+// square, and the plan still builds.
+func TestFoundCornerMeshCapIsUnjoined(t *testing.T) {
+	a := cnWall("a", [2]float64{0, 0}, [2]float64{8.8, 0})
+	b := cnWall("b", [2]float64{8.8, 0.001}, [2]float64{8.8, 3})
+	a.Thickness, a.Layers = 0, []float64{0.1, 0.1}
+	for k := range 255 {
+		a.Openings = append(a.Openings, Opening{Offset: 0.01 + float64(k)*0.03, Width: 0.01, Sill: float64(k) * 0.008, Height: 0.004})
+	}
+	a.Openings = append(a.Openings, Opening{Offset: 0.04, Width: 0.01, Sill: 254*0.008 + 0.004, Height: 0.1})
+	span := wallSpan{8.8, 0, 8.8}
+	if c := layerCells(splitLayers(span, a.Layers, a.Openings), a.Height); c != maxMeshCells {
+		t.Fatalf("drawn cells %d, want the cap %d", c, maxMeshCells)
+	}
+	got := fjBuild(t, a, b)
+	if got.Joins != nil {
+		t.Fatalf("joins = %+v, want none", got.Joins)
+	}
+	if c := cnUnjoined(t, got); c.Reason != "too_much_mesh" || !reflect.DeepEqual(c.Walls, []string{"a", "b"}) {
+		t.Fatalf("check %+v", c)
+	}
+}

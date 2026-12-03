@@ -487,7 +487,8 @@ func foundJoins(walls []PlanWall, corners []corner, snapped []PlanWall) []FoundJ
 //   - A wall that builds as drawn but not as joined (each of broken, which
 //     the caller built as drawn, and each whose trim fails) drops the joins
 //     at the ends they moved, or all its joins when none moved, as
-//     opening_in_joint, and goes back to drawn.
+//     opening_in_joint (too_much_mesh when the joins pass the mesh cap), and
+//     goes back to drawn.
 //
 // It changes p.Walls, which must be the caller's own, and returns the
 // corners kept, the trims and strips, the errors left and the checks.
@@ -528,7 +529,7 @@ func trimFound(p Plan, failed map[string]bool, drawn []PlanWall, corners []corne
 			}
 		}
 		// unjoinWall reports whether it dropped a join.
-		unjoinWall := func(i int) bool {
+		unjoinWall := func(i int, reason string) bool {
 			unbuilt[i] = true
 			w := &p.Walls[i]
 			moved := func(e End) bool { return w.Edge[e.index()] != drawn[i].Edge[e.index()] }
@@ -537,13 +538,13 @@ func trimFound(p Plan, failed map[string]bool, drawn []PlanWall, corners []corne
 			dropped := false
 			for k, j := range w.Joins {
 				if at(j.End) {
-					dropJoin(i, k, "opening_in_joint", "")
+					dropJoin(i, k, reason, "")
 					dropped = true
 				}
 			}
 			for _, c := range corners {
 				if c.a == i && at(c.endA) || c.b == i && at(c.endB) {
-					dropCorner(c, "opening_in_joint")
+					dropCorner(c, reason)
 					dropped = true
 				}
 			}
@@ -561,7 +562,7 @@ func trimFound(p Plan, failed map[string]bool, drawn []PlanWall, corners []corne
 			dropJoin(i, len(p.Walls[i].Joins)-1, "too_short", "")
 		}
 		for _, i := range broken {
-			unjoinWall(i)
+			unjoinWall(i, "opening_in_joint")
 		}
 		broken = nil
 		for _, err := range append(joinErrs, stripErrs...) {
@@ -572,11 +573,17 @@ func trimFound(p Plan, failed map[string]bool, drawn []PlanWall, corners []corne
 				continue
 			}
 			ie, ok := err.(*ItemError)
-			if !ok || errors.Is(ie.Err, errTooMuchMesh) {
+			if !ok {
 				errs = append(errs, err)
 				continue
 			}
 			i := index[ie.Item]
+			// A wall the joins push past the mesh cap is built as drawn when
+			// it fits as drawn; one that does not stays a plan-size refusal.
+			reason := "opening_in_joint"
+			if errors.Is(ie.Err, errTooMuchMesh) {
+				reason = "too_much_mesh"
+			}
 			switch {
 			case unbuilt[i]:
 			case errors.Is(ie.Err, errNoLength):
@@ -584,7 +591,7 @@ func trimFound(p Plan, failed map[string]bool, drawn []PlanWall, corners []corne
 			// A trim fails only at an end a join moved or mitred, so
 			// unjoinWall always drops one; if it ever drops none, the
 			// error stands rather than vanish. No input is known to reach it.
-			case buildPlanWall(drawn[i], func(string, Wall) {}) == nil && unjoinWall(i):
+			case buildPlanWall(drawn[i], func(string, Wall) {}) == nil && unjoinWall(i, reason):
 			default:
 				errs = append(errs, err)
 			}
