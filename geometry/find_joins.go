@@ -398,8 +398,8 @@ func findT(walls []PlanWall, faces [][2]face, boxes []faceBox, usable []bool, ov
 	}
 	l := math.Hypot(b[0]-a[0], b[1]-a[1])
 	in := [2]float64{(from[0] - end[0]) / l, (from[1] - end[1]) / l}
-	// The end moves at most this far onto a face it is joinTol from.
-	reach := joinTol/math.Sin(minJoinAngle) + 1e-9
+	// The end moves at most joinTol onto the face, so the face is that near.
+	reach := joinTol + 1e-9
 	for j := range walls {
 		if j == i || !usable[j] || boxes[j].dist(end) > reach || !overlaps(i, j) {
 			continue
@@ -413,6 +413,9 @@ func findT(walls []PlanWall, faces [][2]face, boxes []faceBox, usable []bool, ov
 			}
 			// Moving the end by s along -in changes depth by -s·(in·g); solve for depth 0.
 			s := d / (in[0]*f.frame.g[0] + in[1]*f.frame.g[1])
+			if math.Abs(s) > joinTol { // a figure moves by at most the snapped tolerance
+				continue
+			}
 			p := [2]float64{end[0] - in[0]*s, end[1] - in[1]*s}
 			if along := (p[0]-f.origin[0])*f.frame.u[0] + (p[1]-f.origin[1])*f.frame.u[1]; along < f.start || along > f.end {
 				continue

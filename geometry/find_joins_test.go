@@ -611,3 +611,30 @@ func TestFindJoinsRunTKeepsOpenings(t *testing.T) {
 	}
 	t.Fatal("no wall p")
 }
+
+// TestFindJoinsTMovesAtMostTol: a partition at 30° to a face whose end is
+// 1.5 mm from it would move 3 mm along its axis to reach the face. An end
+// moves by at most the 2 mm tolerance, so it stays an open end.
+func TestFindJoinsTMovesAtMostTol(t *testing.T) {
+	w := fjWall("w", [2]float64{0, 0}, [2]float64{8, 0})
+	w.Side = SideRight // grows to y in [0, 0.2]
+	c, s := math.Cos(math.Pi/6), math.Sin(math.Pi/6)
+	p := fjWall("p", [2]float64{4, 0.2015}, [2]float64{4 + 3*c, 0.2015 + 3*s})
+	got := fjBuild(t, w, p)
+	if got.Joins != nil {
+		t.Fatalf("joins = %+v, want none", got.Joins)
+	}
+	open := false
+	for _, ch := range got.Checks {
+		if ch.Kind == CheckOpenEnd && ch.Walls[0] == "p" && ch.At == p.Edge[0] {
+			open = true
+		}
+	}
+	if !open {
+		t.Fatalf("checks %+v, want an open end at p's start", got.Checks)
+	}
+	p.Edge[0] = [2]float64{4, 0.2009} // 1.8 mm along the axis: joins
+	if got := fjBuild(t, w, p); len(got.Joins) != 1 {
+		t.Fatalf("joins = %+v, want one T", got.Joins)
+	}
+}
