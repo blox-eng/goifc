@@ -479,3 +479,20 @@ func TestOverlapCapped(t *testing.T) {
 		t.Fatalf("spaces %+v", got.Spaces)
 	}
 }
+
+// TestSpacesSmallCrossingOverlap: q, 2 cm thick, ends 3 mm inside p. They
+// share only 6e-5 m², under overlapArea, but their outlines cross more than
+// 2 mm from any corner, where the room walk does not split them, so the two
+// rooms left of p would come back as one. The pair is an overlap check, and
+// the group finds no rooms rather than a wrong one.
+func TestSpacesSmallCrossingOverlap(t *testing.T) {
+	q := fjWall("q", [2]float64{0, 1.5}, [2]float64{2.003, 1.5})
+	q.Thickness = 0.02
+	got := fjBuild(t, append(spBox("w", 0), fjWall("p", [2]float64{2, 0}, [2]float64{2, 3}), q)...)
+	if got.Spaces != nil {
+		t.Fatalf("spaces %+v, want none", got.Spaces)
+	}
+	if ov := ovChecks(got); len(ov) != 1 || !reflect.DeepEqual(ov[0].Walls, []string{"p", "q"}) {
+		t.Fatalf("overlaps %+v, want p and q", ov)
+	}
+}

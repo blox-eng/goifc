@@ -158,7 +158,7 @@ the plan-size limits still refuse.
 | Kind | Meaning |
 |---|---|
 | `open_end` | A wall end meets no wall. `Gap` is the distance to the nearest wall within 0.5 m, else 0. |
-| `overlap` | Two walls cover more than 1 cm² of the same ground at overlapping heights. The first 1 000 are listed; past them one more, with `Reason` `more_not_listed`, names the next pair, and the plan finds no spaces. |
+| `overlap` | Two walls cover more than 1 cm² of the same ground, or their outlines cross more than 2 mm from any corner, at overlapping heights. The first 1 000 are listed; past them one more, with `Reason` `more_not_listed`, names the next pair, and the plan finds no spaces. |
 | `unjoined` | A found join that could not be built. `Reason` is `sides_disagree`, `too_sharp`, `off_wall`, `joins_overlap`, `too_shallow`, `not_on_face`, `opening_in_joint`, `too_short`, `too_many_joins` or `too_much_mesh` (the joined wall passes the mesh cap; it is built as drawn). |
 | `crowded_corner` | Three or more wall ends meet at one point. |
 | `sliver` | A gap between walls under 0.1 m², too small to be a room. |

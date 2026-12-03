@@ -210,7 +210,7 @@ in the order they are found:
 | Kind | When |
 |---|---|
 | `open_end` | A wall end joins nothing. `Gap` is the distance to the nearest other wall within 0.5 m, else 0. |
-| `overlap` | Two joined bodies overlap in plan by more than 1 cm², with overlapping heights. At most 1 000 are listed, in wall order; past them one more, with `Reason` `more_not_listed`, names the next pair and `At` its overlap, and the plan finds no rooms. |
+| `overlap` | Two joined bodies overlap in plan by more than 1 cm², or their outlines cross more than 2 mm from any corner, with overlapping heights. At most 1 000 are listed, in wall order; past them one more, with `Reason` `more_not_listed`, names the next pair and `At` its overlap, and the plan finds no rooms. |
 | `unjoined` | A found join that cannot be built. `Reason` is one of `sides_disagree`, `too_sharp`, `off_wall`, `joins_overlap`, `too_shallow`, `not_on_face`, `opening_in_joint`, `too_short`, `too_many_joins`, `too_much_mesh`. |
 | `crowded_corner` | Three or more wall ends meet at one point. |
 | `sliver` | A hole in the union under 0.1 m². |

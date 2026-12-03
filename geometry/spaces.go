@@ -31,7 +31,7 @@ func footprint(it PlanWall, edge [2][2]float64, span wallSpan) [][2]float64 {
 }
 
 // wallOverlaps reports each pair of walls whose bodies share more than overlapArea
-// of plan while their heights overlap, in wall order. fps are the walls'
+// of plan, or whose outlines cross, while their heights overlap, in wall order. fps are the walls'
 // footprints. It lists the first maxOverlapChecks pairs; past them, one more
 // check with Reason more_not_listed names the next pair, and the pairs after
 // it are not clipped.
@@ -93,7 +93,7 @@ func wallOverlaps(walls []PlanWall, fps [][][2]float64) []PlanCheck {
 				continue
 			}
 			common := clipConvex(fps[i], fps[j])
-			if len(common) < 3 || math.Abs(signedArea(common)) <= overlapArea {
+			if len(common) < 3 || math.Abs(signedArea(common)) <= overlapArea && !outlinesCross(fps[i], fps[j]) {
 				continue
 			}
 			h.at = centroid(common)
@@ -113,6 +113,27 @@ func wallOverlaps(walls []PlanWall, fps [][][2]float64) []PlanCheck {
 		out = append(out, c)
 	}
 	return out
+}
+
+// outlinesCross reports whether an edge of a crosses an edge of b with each
+// edge's ends more than joinTol from the other's line. Such a crossing lies
+// more than joinTol from both edges' ends, where the room walk would not
+// split the edges, so even a small overlap there would merge two rooms.
+func outlinesCross(a, b [][2]float64) bool {
+	side := func(p, q, r [2]float64) float64 { // r's signed distance from line pq
+		return cross2(sub2(q, p), sub2(r, p)) / math.Hypot(q[0]-p[0], q[1]-p[1])
+	}
+	apart := func(x, y float64) bool { return x > joinTol && y < -joinTol || x < -joinTol && y > joinTol }
+	for k := range a {
+		p, q := a[k], a[(k+1)%len(a)]
+		for m := range b {
+			r, s := b[m], b[(m+1)%len(b)]
+			if apart(side(p, q, r), side(p, q, s)) && apart(side(r, s, p), side(r, s, q)) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // clipConvex is subject cut to clip, both convex and counter-clockwise
