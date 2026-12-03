@@ -147,9 +147,10 @@ of 2 mm or less are skipped.
 `Built.Joins` lists what was found. `Built.Spaces` lists the rooms the walls
 enclose: each is a hole in the footprints of a group of walls that join or
 run on in line, with the walls that bound it, its outline and
-`RoomQuantities`. A space's `Area` is net of the partitions standing in it,
-`Perimeter` runs round them, and `Volume` is `Area` times the lowest wall top
-less the highest wall base.
+`RoomQuantities`. A space's `Area` is net of the partitions standing in it
+that join its walls, `Perimeter` runs round them, and `Volume` is `Area` times
+the lowest wall top less the highest wall base. A free-standing partition,
+joined to no wall, is not taken off.
 
 Anything that looks wrong comes back in `Built.Checks`. A check never makes
 `BuildPlan` fail, and a join that is found but cannot be built is a check; only

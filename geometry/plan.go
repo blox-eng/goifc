@@ -74,7 +74,8 @@ type Built struct {
 	Rooms []BuiltRoom
 	Slabs []BuiltSlab
 	Roofs []BuiltRoof
-	// Joins and Checks are set only when Plan.FindJoins is.
+	// Joins, Checks and Spaces are filled only when Plan.FindJoins is set.
+	// They are nil both without it and when it finds nothing.
 	Joins  []FoundJoin
 	Checks []PlanCheck
 	Spaces []BuiltSpace

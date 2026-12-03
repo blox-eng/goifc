@@ -118,7 +118,7 @@ Next: builder:build
   - Produces `unjoined` checks with `Reason` one of `"off_wall"`, `"joins_overlap"`, `"too_shallow"`, `"not_on_face"` or `"opening_in_joint"`.
 - **Test first:**
   - `TestFoundTMatchesExplicit`: the fixture shape is a 0.367 m exterior wall `SideRight` from (0,0) to (12,0), plus a partition (6,0.367)→(6,5), 0.15 thick. Built once with `FindJoins`, and once with an explicit `Join{EndA,"x"}` and no `FindJoins`. Both walls' `WallQuantities` are equal.
-  - `TestFoundJoinDoorInCorner`: the `TestCornerInward` pair, with a door on `a` at offset 3.9, width 0.9, sill 0. One `unjoined` check with `"opening_in_joint"`. The corner stays square, and the plan builds.
+  - `TestFoundJoinDoorInCorner`: the `TestCornerInward` pair, with a door on `a` at offset 3.0, width 0.9, sill 0. One `unjoined` check with `"opening_in_joint"`. The corner stays square, and the plan builds.
   - `TestFoundTDoorUnderPartition`: a door on the through wall where the partition lands. The result is `unjoined` / `opening_in_joint`. The partition keeps its drawn end, and the plan builds.
   - `TestFoundJoinsOverlap`: two partitions land on one face, 1 mm apart. The second gets `unjoined` / `joins_overlap`, and the first stays joined.
   - `TestFoundJoinRetryEnds`: twenty partitions packed on one face, each strip touching the next. `BuildPlan` returns with no error, and every refused join has a check.
@@ -204,7 +204,7 @@ Next: builder:build
   - `TestBuild_FindJoinsDeterministic`: the same request twice. The answers are byte-equal, and so are the GLBs.
   - `TestBuild_NoFindJoinsUnchanged`: today's `TestBuild_Rooms` request. The answer is byte-equal to a golden file taken before the change.
   - The schema test validates the new answer.
-- **Run:** `go test ./internal/wasmapi -count=1 && make test-wasm`. Before: the new tests fail (unknown field `findJoins`). After: they pass.
+- **Run:** `go test ./internal/wasmapi -count=1 && make wasm-test`. Before: the new tests fail (unknown field `findJoins`). After: they pass.
 - **Do:** Map the request and answer fields. Close each new object in the schema with `additionalProperties: false`, like `rooms`.
 - **Done when:** the Run command passes, and `make test` passes.
 - **Commit:** `feat(wasm): find wall joins, rooms and plan checks in the build (#102, #103)`
