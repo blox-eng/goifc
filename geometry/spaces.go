@@ -32,9 +32,9 @@ func footprint(it PlanWall, edge [2][2]float64, span wallSpan) [][2]float64 {
 
 // wallOverlaps reports each pair of walls whose bodies share more than overlapArea
 // of plan, or whose outlines cross, while their heights overlap, in wall order. fps are the walls'
-// footprints. It lists the first maxOverlapChecks pairs; past them, one more
-// check with Reason more_not_listed names the next pair, and the pairs after
-// it are not clipped.
+// footprints. It lists the first maxOverlapChecks+1 pairs; when there are
+// more, the last listed has Reason more_not_listed, and the pairs after it
+// are not clipped.
 func wallOverlaps(walls []PlanWall, fps [][][2]float64) []PlanCheck {
 	type box struct{ minX, maxX, minY, maxY float64 }
 	boxes := make([]box, len(walls))
@@ -54,7 +54,8 @@ func wallOverlaps(walls []PlanWall, fps [][][2]float64) []PlanCheck {
 		at   [2]float64
 	}
 	before := func(a, b hit) bool { return a.i < b.i || a.i == b.i && a.j < b.j }
-	const keep = maxOverlapChecks + 1
+	// One past the listed pairs, to tell whether any is left out.
+	const keep = maxOverlapChecks + 2
 	var hits []hit
 	// Once full, last is the keep-th hit in wall order: a pair after it
 	// cannot be listed, so it is not clipped.
@@ -105,9 +106,9 @@ func wallOverlaps(walls []PlanWall, fps [][][2]float64) []PlanCheck {
 	}
 	prune()
 	var out []PlanCheck
-	for k, h := range hits {
+	for k, h := range hits[:min(len(hits), maxOverlapChecks+1)] {
 		c := PlanCheck{Kind: CheckOverlap, Walls: []string{walls[h.i].ID, walls[h.j].ID}, At: h.at}
-		if k == maxOverlapChecks {
+		if k == maxOverlapChecks && len(hits) == keep {
 			c.Reason = "more_not_listed"
 		}
 		out = append(out, c)

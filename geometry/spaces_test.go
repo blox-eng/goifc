@@ -496,3 +496,31 @@ func TestSpacesSmallCrossingOverlap(t *testing.T) {
 		t.Fatalf("overlaps %+v, want p and q", ov)
 	}
 }
+
+// TestOverlapCapExact: one wall crossed by n others gives n overlaps. With
+// one more than maxOverlapChecks, all are listed and none says more are not
+// listed; with two more, the last listed does.
+func TestOverlapCapExact(t *testing.T) {
+	for _, n := range []int{maxOverlapChecks + 1, maxOverlapChecks + 2} {
+		walls := []PlanWall{fjWall("w", [2]float64{-1, 0}, [2]float64{float64(n)*0.5 + 1, 0})}
+		for k := range n {
+			x := float64(k) * 0.5
+			v := fjWall(fmt.Sprintf("v%d", k), [2]float64{x, -2}, [2]float64{x, 2})
+			v.Thickness = 0.1
+			walls = append(walls, v)
+		}
+		ov := ovChecks(fjBuild(t, walls...))
+		if len(ov) != maxOverlapChecks+1 {
+			t.Fatalf("n %d: %d overlap checks, want %d", n, len(ov), maxOverlapChecks+1)
+		}
+		more := 0
+		for _, c := range ov {
+			if c.Reason == "more_not_listed" {
+				more++
+			}
+		}
+		if want := n - maxOverlapChecks - 1; more != want || want == 1 && ov[maxOverlapChecks].Reason == "" {
+			t.Fatalf("n %d: %d checks say more are not listed, want %d", n, more, want)
+		}
+	}
+}
