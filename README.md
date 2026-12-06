@@ -72,8 +72,9 @@ layers and floor plans. See [getting started](https://docs.goifc.org/latest/gett
 
 ### JavaScript
 
-Serve `goifc.js`, `wasm_exec.js` and the `.wasm` files from one folder, here
-`/static/goifc/`, after you check them against `SHA256SUMS`:
+Download the files from a release, verify them as
+[Running in the browser](https://docs.goifc.org/latest/guides/wasm/#get-the-files)
+says, and serve them from one folder, here `/static/goifc/`:
 
 ```js
 import { createReader } from "/static/goifc/goifc.js";
@@ -89,7 +90,7 @@ roofs from numbers, with no IFC. See [Running in the browser](https://docs.goifc
 ## Why goifc
 
 - **One static binary.** Pure Go, no cgo, one dependency. It starts in 3 ms
-  and installs as 3.2 MB. ([benchmarks](https://docs.goifc.org/latest/benchmarks/))
+  and installs as 3.3 MB. ([benchmarks](https://docs.goifc.org/latest/benchmarks/))
 - **Fast on the whole job.** Parse, walk and tessellate run 2.7–4.1× faster
   than web-ifc on one core, on real models. ([benchmarks](https://docs.goifc.org/latest/benchmarks/))
 - **Honest numbers.** Each quantity is tagged `qto` (authored), `geometry`
@@ -102,13 +103,14 @@ roofs from numbers, with no IFC. See [Running in the browser](https://docs.goifc
   with exact quantities and a refusal that names what is wrong.
   ([building from numbers](https://docs.goifc.org/latest/guides/builders/))
 
-The 49 MB Schependomlaan housing model, one core, medians:
+The 49 MB Schependomlaan housing model, one core, medians. Each tool does
+the same job: no tool cuts openings.
 
 | | goifc | web-ifc | IfcOpenShell |
 |---|---|---|---|
 | Parse + walk + tessellate | **0.68 s** | 2.5 s | 17.1 s |
 | Peak memory | **398 MiB** | 627 MiB | 458 MiB |
-| Install | **3.2 MB binary** | 24 MB | 230 MB |
+| Install | **3.3 MB binary** | 24 MB | 230 MB |
 
 goifc does not cut openings out of walls, and a few walls per model get a
 looser bounding box than web-ifc's. The method and every table are in
@@ -136,7 +138,8 @@ looser bounding box than web-ifc's. The method and every table are in
   loose walls joined and their rooms found. ([builders](https://docs.goifc.org/latest/guides/builders/))
 - **In the browser:** both WebAssembly files, with checksums and signed
   provenance. ([running in the browser](https://docs.goifc.org/latest/guides/wasm/))
-- **Units:** SI metres everywhere. Files in other units are converted when read.
+- **Units:** SI metres everywhere. Files in other units are converted when read,
+  and a file that states no length unit is read as metres.
 
 What goifc does not do yet is listed in [limitations](https://docs.goifc.org/latest/limitations/).
 
