@@ -1,4 +1,4 @@
-.PHONY: lint test build wasm wasm-test wasm-growth promote clean fmt vet help docs docs-serve docs-deps parity parity-report parity-baseline oracle
+.PHONY: lint test build wasm wasm-test wasm-growth promote clean fmt vet help docs docs-serve docs-deps parity parity-report parity-baseline oracle readme-check
 
 # Default target
 .DEFAULT_GOAL := help
@@ -56,6 +56,9 @@ wasm-growth: wasm ## Fail when goifc-build.wasm grew over 50 KiB gzipped against
 
 promote: ## Promote Unreleased to the latest tag in CHANGELOG.md and goifc.org (on a branch from main, after a release)
 	.github/scripts/promote-release.sh
+
+readme-check: ## Check README.md against the rules in AGENTS.md: under 200 lines, sections in their fixed order
+	.github/scripts/readme-guard.sh
 
 fmt: ## Format code
 	@echo "Formatting code..."

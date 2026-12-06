@@ -123,6 +123,8 @@ jobs:
          persist-credentials: false
      - name: Changelog names the latest release
        run: .github/scripts/changelog-guard.sh
+     - name: README follows AGENTS.md
+       run: .github/scripts/readme-guard.sh
 
   lint:
     name: Lint
