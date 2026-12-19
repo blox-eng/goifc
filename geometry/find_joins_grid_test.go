@@ -19,8 +19,8 @@ func gjGrid(n int, gap float64, off [2]float64, base float64) []PlanWall {
 	for r := 0; r <= n; r++ {
 		for c := range n {
 			x0, x1, y := float64(c)*5+gap+off[0], float64(c+1)*5-gap+off[0], float64(r)*5+off[1]
-			ws = append(ws, gjWall(fmt.Sprint("h", r, "-", c, "@", base), [2]float64{x0, y}, [2]float64{x1, y}, base))
-			ws = append(ws, gjWall(fmt.Sprint("v", r, "-", c, "@", base), [2]float64{y - off[1] + off[0], x0 - off[0] + off[1]}, [2]float64{y - off[1] + off[0], x1 - off[0] + off[1]}, base))
+			ws = append(ws, gjWall(fmt.Sprint("h", r, "-", c, ":", base), [2]float64{x0, y}, [2]float64{x1, y}, base))
+			ws = append(ws, gjWall(fmt.Sprint("v", r, "-", c, ":", base), [2]float64{y - off[1] + off[0], x0 - off[0] + off[1]}, [2]float64{y - off[1] + off[0], x1 - off[0] + off[1]}, base))
 		}
 	}
 	return ws
@@ -140,4 +140,21 @@ func FuzzFindJoinsGrid(f *testing.F) {
 			t.Fatal(err)
 		}
 	})
+}
+
+// BenchmarkFindJoins builds about 2,000 walls on one level, with ends that
+// meet (joined) and with every end 0.1 m short (loose, all ends open).
+func BenchmarkFindJoins(b *testing.B) {
+	for name, gap := range map[string]float64{"joined": 0, "loose": 0.1} {
+		ws := gjGrid(31, gap, [2]float64{}, 0) // 2×32×31 = 1,984 walls
+		for _, fj := range []bool{false, true} {
+			b.Run(fmt.Sprintf("%s/findJoins=%v", name, fj), func(b *testing.B) {
+				for b.Loop() {
+					if _, err := BuildPlan(Plan{Walls: ws, FindJoins: fj}); err != nil {
+						b.Fatal(err)
+					}
+				}
+			})
+		}
+	}
 }
