@@ -139,7 +139,8 @@ func findJoinsWith(walls []PlanWall, wideCells int) (snapped []PlanWall, corners
 	near := func(i int, e End) []ref {
 		var out []ref
 		p := point(i, e)
-		nearBuf = endGrid.query(p, joinTol, nearBuf)
+		// The slack covers p-q rounding down onto joinTol across a cell edge.
+		nearBuf = endGrid.query(p, joinTol+1e-9, nearBuf)
 		for _, id := range nearBuf {
 			j, f := id/2, End(id%2+1)
 			if j == i || !overlaps(i, j) {

@@ -66,6 +66,15 @@ func fjGridPlans() map[string][]PlanWall {
 		},
 		"long diagonal": append(gjGrid(10, 0, [2]float64{}, 0),
 			gjWall("diag", [2]float64{-500, -500}, [2]float64{500, 500}, 0)),
+		// p - q across cell edge 0 rounds down onto joinTol (#189 review).
+		"zero edge x": {
+			gjWall("a", [2]float64{joinTol, 0}, [2]float64{joinTol, 5}, 0),
+			gjWall("b", [2]float64{-1e-20, 0}, [2]float64{-5, 0}, 0),
+		},
+		"zero edge y": {
+			gjWall("a", [2]float64{0, joinTol}, [2]float64{5, joinTol}, 0),
+			gjWall("b", [2]float64{0, -1e-20}, [2]float64{0, -5}, 0),
+		},
 		"far away":    far,
 		"unusable":    mixed,
 		"two storeys": append(gjGrid(6, 0.05, [2]float64{}, 0), gjGrid(6, 0.05, [2]float64{}, 3)...),
