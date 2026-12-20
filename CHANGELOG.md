@@ -18,6 +18,8 @@ minor versions, as the README states. Releases before v0.2.0 predate this file.
 
 ## Unreleased
 
+## v0.25.1 — 2026-12-20
+
 ### Fixed
 
 - **Joined walls on big levels.** `BuildPlan` with `FindJoins` now compares
