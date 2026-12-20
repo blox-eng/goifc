@@ -92,6 +92,12 @@ func finiteEdge(w PlanWall) bool {
 // make no join but bound the same rooms. Walls are scanned in order, end A
 // before end B.
 func findJoins(walls []PlanWall) (snapped []PlanWall, corners []corner, checks []PlanCheck, seams map[[2]int]string, runs [][2]int) {
+	return findJoinsWith(walls, gridWideCells)
+}
+
+// findJoinsWith is findJoins with the nearGrid's wide limit; with 0 every
+// search visits every wall, which tests compare against.
+func findJoinsWith(walls []PlanWall, wideCells int) (snapped []PlanWall, corners []corner, checks []PlanCheck, seams map[[2]int]string, runs [][2]int) {
 	snapped = slices.Clone(walls)
 	n := len(walls)
 	usable := make([]bool, n)
@@ -118,18 +124,31 @@ func findJoins(walls []PlanWall) (snapped []PlanWall, corners []corner, checks [
 		wall int
 		end  End
 	}
+	// endGrid holds end f of usable wall j as id 2j+f.index(), so ascending
+	// ids visit walls in order, end A before end B.
+	endGrid := newNearGrid(wideCells)
+	for j := range walls {
+		if usable[j] {
+			for _, f := range [2]End{EndA, EndB} {
+				q := point(j, f)
+				endGrid.add(2*j+f.index(), faceBox{q[0], q[0], q[1], q[1]})
+			}
+		}
+	}
+	var nearBuf []int
 	near := func(i int, e End) []ref {
 		var out []ref
 		p := point(i, e)
-		for j := range walls {
-			if j == i || !usable[j] || !overlaps(i, j) {
+		// The slack covers p-q rounding down onto joinTol across a cell edge.
+		nearBuf = endGrid.query(p, joinTol+1e-9, nearBuf)
+		for _, id := range nearBuf {
+			j, f := id/2, End(id%2+1)
+			if j == i || !overlaps(i, j) {
 				continue
 			}
-			for _, f := range [2]End{EndA, EndB} {
-				q := point(j, f)
-				if math.Hypot(p[0]-q[0], p[1]-q[1]) <= joinTol {
-					out = append(out, ref{j, f})
-				}
+			q := point(j, f)
+			if math.Hypot(p[0]-q[0], p[1]-q[1]) <= joinTol {
+				out = append(out, ref{j, f})
 			}
 		}
 		return out
@@ -227,6 +246,12 @@ func findJoins(walls []PlanWall) (snapped []PlanWall, corners []corner, checks [
 			boxes[i] = boxOfFaces(faces[i])
 		}
 	}
+	faceGrid := newNearGrid(wideCells)
+	for i := range snapped {
+		if usable[i] {
+			faceGrid.add(i, boxes[i])
+		}
+	}
 
 	// T ends: project onto the face of a wall the end lies on.
 	for i := range walls {
@@ -258,7 +283,7 @@ func findJoins(walls []PlanWall) (snapped []PlanWall, corners []corner, checks [
 			if state[i][e.index()] != endOpen {
 				continue
 			}
-			if j, p, ok := findT(snapped, faces, boxes, usable, overlaps, i, e); ok {
+			if j, p, ok := findT(snapped, faces, boxes, faceGrid, usable, overlaps, i, e); ok {
 				snapped[i].Edge[e.index()] = p
 				snapped[i].Joins = append(snapped[i].Joins, Join{End: e, Wall: walls[j].ID})
 				state[i][e.index()] = endT
@@ -276,7 +301,7 @@ func findJoins(walls []PlanWall) (snapped []PlanWall, corners []corner, checks [
 			case endOpen:
 				checks = append(checks, PlanCheck{
 					Kind: CheckOpenEnd, Reason: "this end meets no wall",
-					Walls: []string{w.ID}, At: point(i, e), Gap: openEndGap(walls, faces, boxes, usable, overlaps, i, e),
+					Walls: []string{w.ID}, At: point(i, e), Gap: openEndGap(walls, faces, boxes, faceGrid, usable, overlaps, i, e),
 				})
 			case endCrowded:
 				members := append([]ref{{i, e}}, crowded[i][e.index()]...)
@@ -395,7 +420,7 @@ func (b faceBox) dist(p [2]float64) float64 {
 
 // findT finds a face of another wall that end e of wall i lies on, with the
 // end projected onto it along the wall's own axis.
-func findT(walls []PlanWall, faces [][2]face, boxes []faceBox, usable []bool, overlaps func(i, j int) bool, i int, e End) (int, [2]float64, bool) {
+func findT(walls []PlanWall, faces [][2]face, boxes []faceBox, grid *nearGrid, usable []bool, overlaps func(i, j int) bool, i int, e End) (int, [2]float64, bool) {
 	it := walls[i]
 	a, b := it.Edge[0], it.Edge[1]
 	end, from := b, a
@@ -406,7 +431,7 @@ func findT(walls []PlanWall, faces [][2]face, boxes []faceBox, usable []bool, ov
 	in := [2]float64{(from[0] - end[0]) / l, (from[1] - end[1]) / l}
 	// The end moves at most joinTol onto the face, so the face is that near.
 	reach := joinTol + 1e-9
-	for j := range walls {
+	for _, j := range grid.query(end, reach, nil) {
 		if j == i || !usable[j] || boxes[j].dist(end) > reach || !overlaps(i, j) {
 			continue
 		}
@@ -434,10 +459,10 @@ func findT(walls []PlanWall, faces [][2]face, boxes []faceBox, usable []bool, ov
 
 // openEndGap is the distance from end e of wall i to the nearest end or face
 // segment of another wall within openEndReach, else 0.
-func openEndGap(walls []PlanWall, faces [][2]face, boxes []faceBox, usable []bool, overlaps func(i, j int) bool, i int, e End) float64 {
+func openEndGap(walls []PlanWall, faces [][2]face, boxes []faceBox, grid *nearGrid, usable []bool, overlaps func(i, j int) bool, i int, e End) float64 {
 	p := endPoint(walls[i].Edge, e)
 	best := math.Inf(1)
-	for j := range walls {
+	for _, j := range grid.query(p, openEndReach+1e-9, nil) {
 		// The slack keeps a face whose box distance rounds above an equal best.
 		if j == i || !usable[j] || boxes[j].dist(p) > math.Min(best, openEndReach)+1e-9 || !overlaps(i, j) {
 			continue

@@ -18,6 +18,13 @@ minor versions, as the README states. Releases before v0.2.0 predate this file.
 
 ## Unreleased
 
+### Fixed
+
+- **Joined walls on big levels.** `BuildPlan` with `FindJoins` now compares
+  each wall end only with walls near it, not with every wall on the level,
+  and finds the same joins and checks as before. On 2,000 walls it adds about
+  40 ms instead of 315–546 ms (measured on a loaded machine). (#189)
+
 ## v0.25.0 — 2026-12-03
 
 ### Added
