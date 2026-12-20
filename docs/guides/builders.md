@@ -275,7 +275,7 @@ detail, err := geometry.WritePreviewSVG(&svg, walls, []geometry.Slab{slab})
 ## Walls that meet mid-wall
 
 A partition whose end meets the face of another wall (a T) is declared in the
-partition's `Joins`; goifc never finds joins by itself. `BuildPlan` builds the
+partition's `Joins`, or found by `FindJoins` (below). `BuildPlan` builds the
 whole plan, cuts the end flush with the face and takes the strip it covers off
 that face's net area:
 
@@ -322,3 +322,46 @@ A join that cannot be built is refused with a `*JoinError` whose `Reason` is
 `unknown_wall`, `not_on_face`, `too_shallow` (the axes meet under 15 or over 165 degrees),
 `off_wall` or `joins_overlap`. An opening that falls in the strip a join
 removes is refused with a `*PlacementError` whose reason is `in_join`.
+
+## Loose walls
+
+Set `Plan.FindJoins` and `BuildPlan` finds where wall items meet, so you draw
+walls and state no `Joins`. Two ends within 2 mm of each other are one point.
+Corners mitre. A wall that ends on another wall's face butts against it as a
+T-junction; a third wall that starts where two walls run on in line joins them
+as a T too. Ends that run on in a straight line, and walls on different
+storeys (height ranges that overlap by 2 mm or less), join nothing, and walls
+of 2 mm or less are skipped.
+
+`Built.Joins` lists what was found. `Built.Spaces` lists the rooms the walls
+enclose: each is a hole in the footprints of a group of walls that join or
+run on in line, with the walls that bound it, its outline and
+`RoomQuantities`. A space's `Area` is net of the partitions standing in it
+that join its walls, `Perimeter` runs round them, and `Volume` is `Area` times
+the lowest wall top less the highest wall base. A free-standing partition,
+joined to no wall, is not taken off.
+
+Anything that looks wrong comes back in `Built.Checks`. A check never makes
+`BuildPlan` fail, and a join that is found but cannot be built is a check.
+`BuildPlan` still refuses what it refuses without `FindJoins`: the plan-size
+limits, a bad or repeated item ID, and a wall or opening that cannot be built.
+With `FindJoins` it also refuses a wall item that states `Joins`.
+
+| Kind | Meaning |
+|---|---|
+| `open_end` | A wall end meets no wall. `Gap` is the distance to the nearest wall within 0.5 m, else 0. |
+| `overlap` | Two walls cover more than 1 cm² of the same ground, or their outlines cross more than 2 mm from any corner, at overlapping heights. At most 1 001 are listed, in wall order; when there are more, the last listed has `Reason` `more_not_listed`, and the plan finds no spaces. |
+| `unjoined` | A found join that could not be built. `Reason` is `sides_disagree`, `too_sharp`, `off_wall`, `joins_overlap`, `too_shallow`, `not_on_face`, `opening_in_joint`, `too_short`, `too_many_joins` or `too_much_mesh` (the joined wall passes the mesh cap; it is built as drawn). |
+| `crowded_corner` | Three or more wall ends meet at one point. |
+| `sliver` | A gap between walls under 0.1 m², too small to be a room. |
+| `open_ring` | A room outline that does not close. Not expected; report it. |
+
+In the browser, send `"findJoins": true`; an answer with `ok: true` then
+carries `joins`, `spaces` and `checks`, each `[]` when empty. A refused answer
+carries only `goifcVersion`, `ok` and `errors`.
+
+A door or window that reaches into a corner joint leaves that corner square,
+with an `unjoined` check whose reason is `opening_in_joint`. At an inner
+corner the two square ends then overlap, and that group finds no rooms
+([#186](https://github.com/blox-eng/goifc/issues/186)). Keep openings out of
+the corner until it is fixed.

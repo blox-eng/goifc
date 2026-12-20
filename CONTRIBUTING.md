@@ -1,5 +1,7 @@
 # Contributing
 
+If you work with a coding agent, point it at [AGENTS.md](AGENTS.md): it holds the rules for the README and for working in this repo.
+
 ## Commit messages
 
 Commits follow [Conventional Commits](https://www.conventionalcommits.org/).
