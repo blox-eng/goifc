@@ -209,7 +209,8 @@ the name as the GLB has it.
 import { createReader } from "/static/goifc/goifc.js";
 
 const reader = await createReader({ base: "/static/goifc/" });
-const { answer, glb } = await reader.read(file); // a File, Blob, ArrayBuffer or Uint8Array
+const file = document.querySelector('input[type="file"]').files[0]; // or a Blob, ArrayBuffer or Uint8Array
+const { answer, glb } = await reader.read(file);
 ```
 
 By default the answer has `nodes`, and `glb` holds the meshes. Ask for

@@ -342,8 +342,10 @@ the lowest wall top less the highest wall base. A free-standing partition,
 joined to no wall, is not taken off.
 
 Anything that looks wrong comes back in `Built.Checks`. A check never makes
-`BuildPlan` fail, and a join that is found but cannot be built is a check; only
-the plan-size limits still refuse.
+`BuildPlan` fail, and a join that is found but cannot be built is a check.
+`BuildPlan` still refuses what it refuses without `FindJoins`: the plan-size
+limits, a bad or repeated item ID, and a wall or opening that cannot be built.
+With `FindJoins` it also refuses a wall item that states `Joins`.
 
 | Kind | Meaning |
 |---|---|
@@ -354,8 +356,9 @@ the plan-size limits still refuse.
 | `sliver` | A gap between walls under 0.1 m², too small to be a room. |
 | `open_ring` | A room outline that does not close. Not expected; report it. |
 
-In the browser, send `"findJoins": true`; the answer then always carries
-`joins`, `spaces` and `checks`, each `[]` when empty.
+In the browser, send `"findJoins": true`; an answer with `ok: true` then
+carries `joins`, `spaces` and `checks`, each `[]` when empty. A refused answer
+carries only `goifcVersion`, `ok` and `errors`.
 
 A door or window that reaches into a corner joint leaves that corner square,
 with an `unjoined` check whose reason is `opening_in_joint`. At an inner

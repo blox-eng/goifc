@@ -80,7 +80,8 @@ says, and serve them from one folder, here `/static/goifc/`:
 import { createReader } from "/static/goifc/goifc.js";
 
 const reader = await createReader({ base: "/static/goifc/" });
-const { answer, glb } = await reader.read(file); // a File, Blob, ArrayBuffer or Uint8Array
+const file = document.querySelector('input[type="file"]').files[0]; // or a Blob, ArrayBuffer or Uint8Array
+const { answer, glb } = await reader.read(file);
 ```
 
 `answer.nodes` holds the project, storeys and elements with their quantities,
@@ -94,10 +95,13 @@ roofs from numbers, with no IFC. See [Running in the browser](https://docs.goifc
 - **Fast on the whole job.** Parse, walk and tessellate run 2.7–4.1× faster
   than web-ifc on one core, on real models. ([benchmarks](https://docs.goifc.org/latest/benchmarks/))
 - **Honest numbers.** Each quantity is tagged `qto` (authored), `geometry`
-  (derived from the mesh, gross) or `none`, never a made-up `0`.
+  (derived from the mesh: goifc subtracts no openings, though a mesh the file
+  supplies may have them cut) or `none`, never a made-up `0`.
   ([quantities and provenance](https://docs.goifc.org/latest/concepts/quantities/))
 - **Safe on files you do not trust.** Work budgets stop a small, hostile file
-  from costing far more than its size, and a budget that runs out says so.
+  from costing far more than its size in parsing, extraction, tessellation and
+  storey plans, and a budget that runs out says so. Net areas, elevations and
+  facades are not bounded yet, so neither is `BuildImport` as a whole.
   ([what is bounded](SECURITY.md#what-is-bounded))
 - **Build without an IFC file.** Walls, rooms, slabs and roofs from numbers,
   with exact quantities and a refusal that names what is wrong.
