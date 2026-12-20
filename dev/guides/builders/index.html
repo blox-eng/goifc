@@ -812,6 +812,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#loose-walls" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Loose walls
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1452,6 +1463,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#loose-walls" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Loose walls
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1790,7 +1812,7 @@ one <code>Wall</code> per layer.</p>
 </code></pre></div>
 <h2 id="walls-that-meet-mid-wall">Walls that meet mid-wall<a class="headerlink" href="#walls-that-meet-mid-wall" title="Permanent link">&para;</a></h2>
 <p>A partition whose end meets the face of another wall (a T) is declared in the
-partition's <code>Joins</code>; goifc never finds joins by itself. <code>BuildPlan</code> builds the
+partition's <code>Joins</code>, or found by <code>FindJoins</code> (below). <code>BuildPlan</code> builds the
 whole plan, cuts the end flush with the face and takes the strip it covers off
 that face's net area:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="nx">through</span><span class="w"> </span><span class="o">:=</span><span class="w"> </span><span class="nx">geometry</span><span class="p">.</span><span class="nx">PlanWall</span><span class="p">{</span><span class="nx">ID</span><span class="p">:</span><span class="w"> </span><span class="s">"T"</span><span class="p">,</span><span class="w"> </span><span class="nx">Edge</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="mi">2</span><span class="p">][</span><span class="mi">2</span><span class="p">]</span><span class="kt">float64</span><span class="p">{{</span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">},</span><span class="w"> </span><span class="p">{</span><span class="mi">4</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">}},</span>
@@ -1848,6 +1870,68 @@ their place in the world when its start snaps, so a door does not slide.</p>
 <code>unknown_wall</code>, <code>not_on_face</code>, <code>too_shallow</code> (the axes meet under 15 or over 165 degrees),
 <code>off_wall</code> or <code>joins_overlap</code>. An opening that falls in the strip a join
 removes is refused with a <code>*PlacementError</code> whose reason is <code>in_join</code>.</p>
+<h2 id="loose-walls">Loose walls<a class="headerlink" href="#loose-walls" title="Permanent link">&para;</a></h2>
+<p>Set <code>Plan.FindJoins</code> and <code>BuildPlan</code> finds where wall items meet, so you draw
+walls and state no <code>Joins</code>. Two ends within 2 mm of each other are one point.
+Corners mitre. A wall that ends on another wall's face butts against it as a
+T-junction; a third wall that starts where two walls run on in line joins them
+as a T too. Ends that run on in a straight line, and walls on different
+storeys (height ranges that overlap by 2 mm or less), join nothing, and walls
+of 2 mm or less are skipped.</p>
+<p><code>Built.Joins</code> lists what was found. <code>Built.Spaces</code> lists the rooms the walls
+enclose: each is a hole in the footprints of a group of walls that join or
+run on in line, with the walls that bound it, its outline and
+<code>RoomQuantities</code>. A space's <code>Area</code> is net of the partitions standing in it
+that join its walls, <code>Perimeter</code> runs round them, and <code>Volume</code> is <code>Area</code> times
+the lowest wall top less the highest wall base. A free-standing partition,
+joined to no wall, is not taken off.</p>
+<p>Anything that looks wrong comes back in <code>Built.Checks</code>. A check never makes
+<code>BuildPlan</code> fail, and a join that is found but cannot be built is a check.
+<code>BuildPlan</code> still refuses what it refuses without <code>FindJoins</code>: the plan-size
+limits, a bad or repeated item ID, and a wall or opening that cannot be built.
+With <code>FindJoins</code> it also refuses a wall item that states <code>Joins</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Kind</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>open_end</code></td>
+<td>A wall end meets no wall. <code>Gap</code> is the distance to the nearest wall within 0.5 m, else 0.</td>
+</tr>
+<tr>
+<td><code>overlap</code></td>
+<td>Two walls cover more than 1 cm² of the same ground, or their outlines cross more than 2 mm from any corner, at overlapping heights. At most 1 001 are listed, in wall order; when there are more, the last listed has <code>Reason</code> <code>more_not_listed</code>, and the plan finds no spaces.</td>
+</tr>
+<tr>
+<td><code>unjoined</code></td>
+<td>A found join that could not be built. <code>Reason</code> is <code>sides_disagree</code>, <code>too_sharp</code>, <code>off_wall</code>, <code>joins_overlap</code>, <code>too_shallow</code>, <code>not_on_face</code>, <code>opening_in_joint</code>, <code>too_short</code>, <code>too_many_joins</code> or <code>too_much_mesh</code> (the joined wall passes the mesh cap; it is built as drawn).</td>
+</tr>
+<tr>
+<td><code>crowded_corner</code></td>
+<td>Three or more wall ends meet at one point.</td>
+</tr>
+<tr>
+<td><code>sliver</code></td>
+<td>A gap between walls under 0.1 m², too small to be a room.</td>
+</tr>
+<tr>
+<td><code>open_ring</code></td>
+<td>A room outline that does not close. Not expected; report it.</td>
+</tr>
+</tbody>
+</table>
+<p>In the browser, send <code>"findJoins": true</code>; an answer with <code>ok: true</code> then
+carries <code>joins</code>, <code>spaces</code> and <code>checks</code>, each <code>[]</code> when empty. A refused answer
+carries only <code>goifcVersion</code>, <code>ok</code> and <code>errors</code>.</p>
+<p>A door or window that reaches into a corner joint leaves that corner square,
+with an <code>unjoined</code> check whose reason is <code>opening_in_joint</code>. At an inner
+corner the two square ends then overlap, and that group finds no rooms
+(<a href="https://github.com/blox-eng/goifc/issues/186">#186</a>). Keep openings out of
+the corner until it is fixed.</p>
 
 
 
