@@ -541,7 +541,7 @@ func foundJoins(walls []PlanWall, corners []corner, snapped []PlanWall) []FoundJ
 //
 // It changes p.Walls, which must be the caller's own, and returns the
 // corners kept, the trims and strips, the errors left and the checks.
-func trimFound(p Plan, failed map[string]bool, drawn []PlanWall, corners []corner, seams map[[2]int]string, broken []int) ([]corner, []trimmedWall, []strip, []error, []PlanCheck) {
+func trimFound(p Plan, failed map[string]bool, drawn []PlanWall, corners []corner, seams map[[2]int]string, runs [][2]int, broken []int) ([]corner, []trimmedWall, []strip, []error, []PlanCheck) {
 	index := make(map[string]int, len(p.Walls))
 	for i, w := range p.Walls {
 		index[w.ID] = i
@@ -598,6 +598,23 @@ func trimFound(p Plan, failed map[string]bool, drawn []PlanWall, corners []corne
 				if c.a == i && at(c.endA) || c.b == i && at(c.endB) {
 					dropCorner(c, reason)
 					dropped = true
+				}
+			}
+			// An end a run pulled onto its partner's end lists no join, so
+			// the run is reported here.
+			for _, e := range [2]End{EndA, EndB} {
+				if !moved(e) {
+					continue
+				}
+				q := w.Edge[e.index()]
+				for _, r := range runs {
+					j := r[0] + r[1] - i
+					if r[0] != i && r[1] != i || q != p.Walls[j].Edge[0] && q != p.Walls[j].Edge[1] {
+						continue
+					}
+					unjoined(reason, *w, p.Walls[j], q)
+					dropped = true
+					break
 				}
 			}
 			if w.Edge != drawn[i].Edge || !slices.Equal(w.Openings, drawn[i].Openings) {

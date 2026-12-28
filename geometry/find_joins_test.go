@@ -826,3 +826,30 @@ func TestFindJoinsRunWithGapFindsRoom(t *testing.T) {
 		t.Fatalf("checks %+v spaces %+v", got.Checks, got.Spaces)
 	}
 }
+
+// TestFindJoinsRunWeldUnjoinedIsReported: b2 overlaps b1 by 5 mm in line.
+// Pulling b2's start onto b1's end leaves its door before the new start, so
+// b2 is built as drawn. The run is reported as unjoined; b2's corner with r
+// stays.
+func TestFindJoinsRunWeldUnjoinedIsReported(t *testing.T) {
+	b2 := fjWall("b2", [2]float64{2.995, 0}, [2]float64{6, 0})
+	b2.Openings = []Opening{{Offset: 0.002, Width: 0.9, Height: 2.1}}
+	walls := []PlanWall{
+		fjWall("b1", [2]float64{0, 0}, [2]float64{3, 0}),
+		b2,
+		fjWall("r", [2]float64{6, 0}, [2]float64{6, 4}),
+		fjWall("t", [2]float64{6, 4}, [2]float64{0, 4}),
+		fjWall("l", [2]float64{0, 4}, [2]float64{0, 0}),
+	}
+	for i := range walls {
+		walls[i].Side = SideRight
+	}
+	got := fjBuild(t, walls...)
+	c := fjUnjoined(got)
+	if len(c) != 1 || c[0].Reason != "opening_in_joint" || !reflect.DeepEqual(c[0].Walls, []string{"b2", "b1"}) || c[0].At != [2]float64{3, 0} {
+		t.Fatalf("unjoined checks %+v, want one for b2 and b1 at (3, 0)", c)
+	}
+	if !slices.Contains(got.Joins, FoundJoin{"b2", EndB, "r", "start"}) {
+		t.Fatalf("joins %+v, want b2's corner with r", got.Joins)
+	}
+}
