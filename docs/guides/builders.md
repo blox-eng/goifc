@@ -326,12 +326,15 @@ removes is refused with a `*PlacementError` whose reason is `in_join`.
 ## Loose walls
 
 Set `Plan.FindJoins` and `BuildPlan` finds where wall items meet, so you draw
-walls and state no `Joins`. Two ends within 2 mm of each other are one point.
-Corners mitre. A wall that ends on another wall's face butts against it as a
-T-junction; a third wall that starts where two walls run on in line joins them
-as a T too. Ends that run on in a straight line, and walls on different
-storeys (height ranges that overlap by 2 mm or less), join nothing, and walls
-of 2 mm or less are skipped.
+walls and state no `Joins`. Two ends within 1 cm of each other are one point,
+and an end within 1 cm of a wall's face lies on it, so a plan drawn by hand or
+rounded to the centimetre still closes. A gap over 1 cm stays an `open_end`
+check. Corners mitre. A wall that ends on another wall's face butts against it
+as a T-junction; a third wall that starts where two walls run on in line joins
+them as a T too. Ends that run on in a straight line are pulled together but
+list no join. Walls on different storeys (height ranges that overlap by 2 mm or
+less) join nothing, and walls of 2 mm or less are skipped. When a join moves a
+wall's start, its openings keep their place in the plan.
 
 `Built.Joins` lists what was found. `Built.Spaces` lists the rooms the walls
 enclose: each is a hole in the footprints of a group of walls that join or
