@@ -367,11 +367,12 @@ func TestFoundJoinTooShort(t *testing.T) {
 }
 
 // TestFoundJoinSnapPushesDoorOut: p builds alone, but snapping its start
-// onto w's face moves its door to 1.5 mm from its end.
+// 1.5 mm onto w's face leaves its door, which keeps its place, 0.3 mm
+// before the new start.
 func TestFoundJoinSnapPushesDoorOut(t *testing.T) {
 	w := fjThrough()
 	p := fjWall("p", [2]float64{4, 0.1985}, [2]float64{4, 3})
-	p.Openings = []Opening{{Offset: 1.9, Width: 0.9, Height: 2.1}}
+	p.Openings = []Opening{{Offset: 0.0012, Width: 0.9, Height: 2.1}}
 	got := fjBuild(t, w, p)
 	c := fjUnjoined(got)
 	if len(c) != 1 || c[0].Reason != "opening_in_joint" || !reflect.DeepEqual(c[0].Walls, []string{"p", "w"}) {
@@ -686,14 +687,15 @@ func TestFoundCornerMeshCapIsUnjoined(t *testing.T) {
 }
 
 // TestFoundTAfterRestoredWall: b's start snaps onto a's end, which leaves the
-// two in line, so the corner is refused; b is then built as drawn. p's T on
-// b was trimmed against b's snapped face, and must be trimmed again against
+// two in line, so the corner is refused. The snap leaves b's door, which
+// keeps its place, under 1 mm from b's new start, so b is built as drawn.
+// p's T on b was trimmed against b's snapped face, and must be trimmed again against
 // the face b is built with, where it does not land: an unjoined check, not
 // a join listed against a face that is not there.
 func TestFoundTAfterRestoredWall(t *testing.T) {
 	a := PlanWall{ID: "a", Edge: [2][2]float64{{0, 0}, {4, 0}}, Side: SideRight, Thickness: 0.2, Height: 2.5}
 	b := PlanWall{ID: "b", Edge: [2][2]float64{{4, 0.0075}, {4.02, 0}}, Side: SideRight, Thickness: 0.2, Height: 2.5,
-		Openings: []Opening{{Offset: 0.0105, Width: 0.009, Height: 0.5}}}
+		Openings: []Opening{{Offset: 0.003, Width: 0.005, Height: 0.5}}}
 	p := PlanWall{ID: "p", Edge: [2][2]float64{{4.0055, 0.2}, {4.0055, 2}}, Side: SideLeft, Thickness: 0.0055, Base: 1.5, Height: 1}
 	got := fjBuild(t, a, b, p)
 	if got.Joins != nil {
@@ -772,4 +774,55 @@ func TestFindJoinsShortWallCrowded(t *testing.T) {
 		}
 	}
 	t.Fatalf("checks %+v, want a crowded_corner naming s", got.Checks)
+}
+
+// fjDoorAt is where wall id's first opening runs along axis k of the plan.
+func fjDoorAt(t *testing.T, got Built, id string, k int) (from, to float64) {
+	t.Helper()
+	for _, b := range got.Walls {
+		if b.ID == id {
+			m := b.Wall.Measured
+			if len(m.Openings) != 1 {
+				t.Fatalf("%s openings %+v", id, m.Openings)
+			}
+			o := m.Openings[0]
+			return m.Origin[k] + m.U[k]*o.Offset, m.Origin[k] + m.U[k]*(o.Offset+o.Width)
+		}
+	}
+	t.Fatalf("no wall %s", id)
+	return 0, 0
+}
+
+// TestFindJoinsCornerKeepsOpenings: b's start snaps 8 mm onto a's end; its
+// door stays where it was drawn.
+func TestFindJoinsCornerKeepsOpenings(t *testing.T) {
+	a := fjWall("a", [2]float64{0, 0}, [2]float64{4, 0})
+	b := fjWall("b", [2]float64{4, 0.008}, [2]float64{4, 3})
+	b.Openings = []Opening{{Offset: 1, Width: 0.9, Height: 2.1}}
+	got := fjBuild(t, a, b)
+	if len(got.Joins) != 2 {
+		t.Fatalf("joins = %+v, want the corner", got.Joins)
+	}
+	if from, to := fjDoorAt(t, got, "b", 1); math.Abs(from-1.008) > 1e-9 || math.Abs(to-1.908) > 1e-9 {
+		t.Fatalf("door at y %v–%v, want 1.008–1.908", from, to)
+	}
+}
+
+// TestFindJoinsRunWithGapFindsRoom: the room's bottom is drawn in two pieces
+// 5 mm apart, in line. The run closes and the room is found.
+func TestFindJoinsRunWithGapFindsRoom(t *testing.T) {
+	walls := []PlanWall{
+		fjWall("b1", [2]float64{0, 0}, [2]float64{3, 0}),
+		fjWall("b2", [2]float64{3.005, 0}, [2]float64{6, 0}),
+		fjWall("r", [2]float64{6, 0}, [2]float64{6, 4}),
+		fjWall("t", [2]float64{6, 4}, [2]float64{0, 4}),
+		fjWall("l", [2]float64{0, 4}, [2]float64{0, 0}),
+	}
+	for i := range walls {
+		walls[i].Side = SideRight
+	}
+	got := fjBuild(t, walls...)
+	if len(got.Checks) != 0 || len(got.Spaces) != 1 {
+		t.Fatalf("checks %+v spaces %+v", got.Checks, got.Spaces)
+	}
 }

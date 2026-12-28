@@ -160,6 +160,15 @@ func findJoinsWith(walls []PlanWall, wideCells int) (snapped []PlanWall, corners
 	}
 
 	state := make([][2]endState, n)
+	// welds are the ends a corner or a run pulls together: end endB of wall b
+	// moves onto end endA of wall a, with a < b.
+	var welds []corner
+	weld := func(x, y ref) {
+		if x.wall > y.wall {
+			x, y = y, x
+		}
+		welds = append(welds, corner{a: x.wall, b: y.wall, endA: x.end, endB: y.end})
+	}
 	crowded := make([][2][]ref, n)
 	run := make([][2][2]ref, n) // the run each endRunT end stands on
 	// runT reports whether end r and others are three unclaimed ends at one
@@ -195,6 +204,7 @@ func findJoinsWith(walls []PlanWall, wideCells int) (snapped []PlanWall, corners
 		}
 		state[x.wall][x.end.index()], state[y.wall][y.end.index()] = endStraight, endStraight
 		runs = append(runs, [2]int{x.wall, y.wall})
+		weld(x, y)
 		state[t.wall][t.end.index()] = endRunT
 		run[t.wall][t.end.index()] = [2]ref{x, y}
 		for _, m := range members {
@@ -229,17 +239,27 @@ func findJoinsWith(walls []PlanWall, wideCells int) (snapped []PlanWall, corners
 				case dot < -math.Cos(minJoinAngle):
 					state[i][e.index()], state[o.wall][o.end.index()] = endStraight, endStraight
 					runs = append(runs, [2]int{i, o.wall})
+					weld(ref{i, e}, o)
 				case dot <= math.Cos(minJoinAngle):
 					state[i][e.index()], state[o.wall][o.end.index()] = endCorner, endCorner
 					if o.wall > i {
 						corners = append(corners, corner{a: i, b: o.wall, endA: e, endB: o.end})
+						welds = append(welds, corners[len(corners)-1])
 					}
 				}
 			}
 		}
 	}
-	for _, c := range corners {
-		snapped[c.b].Edge[c.endB.index()] = snapped[c.a].Edge[c.endA.index()]
+	// moveEnd moves end e of wall i to p; the wall's openings keep their
+	// place in the plan.
+	moveEnd := func(i int, e End, p [2]float64) {
+		if e == EndA {
+			snapped[i].Openings = keepOpenings(snapped[i], p)
+		}
+		snapped[i].Edge[e.index()] = p
+	}
+	for _, c := range welds {
+		moveEnd(c.b, c.endB, snapped[c.a].Edge[c.endA.index()])
 	}
 
 	faces := make([][2]face, n)
@@ -273,10 +293,7 @@ func findJoinsWith(walls []PlanWall, wideCells int) (snapped []PlanWall, corners
 					}
 					continue
 				}
-				if e == EndA {
-					snapped[i].Openings = keepOpenings(snapped[i], p)
-				}
-				snapped[i].Edge[e.index()] = p
+				moveEnd(i, e, p)
 				snapped[i].Joins = append(snapped[i].Joins, Join{End: e, Wall: walls[j].ID})
 				state[i][e.index()] = endT
 				if seams == nil {
@@ -289,7 +306,7 @@ func findJoinsWith(walls []PlanWall, wideCells int) (snapped []PlanWall, corners
 				continue
 			}
 			if j, p, ok := findT(snapped, faces, boxes, faceGrid, usable, overlaps, i, e); ok {
-				snapped[i].Edge[e.index()] = p
+				moveEnd(i, e, p)
 				snapped[i].Joins = append(snapped[i].Joins, Join{End: e, Wall: walls[j].ID})
 				state[i][e.index()] = endT
 			}
