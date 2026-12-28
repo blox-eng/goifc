@@ -216,11 +216,11 @@ func TestCornerAndT(t *testing.T) {
 // mitre point, so it is refused as too sharp and both walls stay square.
 func TestCornerParallelAfterSnap(t *testing.T) {
 	a := cnWall("a", [2]float64{0, 0}, [2]float64{4, 0})
-	b := cnWall("b", [2]float64{4, 0}, [2]float64{4.003, 0})
+	b := cnWall("b", [2]float64{4, 0}, [2]float64{4.015, 0})
 	if _, _, err := mitreCorner(a, b, EndB, EndA); !reflect.DeepEqual(err, &cornerError{Reason: "too_sharp"}) {
 		t.Fatalf("err %v, want too_sharp", err)
 	}
-	b.Edge[0] = [2]float64{4, 0.0015}
+	b.Edge[0] = [2]float64{4, 0.0075}
 	got := fjBuild(t, a, b)
 	if c := cnUnjoined(t, got); c.Reason != "too_sharp" {
 		t.Fatalf("check %+v", c)

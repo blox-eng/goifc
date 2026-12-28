@@ -52,12 +52,12 @@ func fjGridPlans() map[string][]PlanWall {
 		},
 		"at the tolerance": {
 			gjWall("a", [2]float64{0, 0}, [2]float64{5, 0}, 0),
-			gjWall("b", [2]float64{5 + joinTol - 1e-12, 0}, [2]float64{5, 5}, 0),
+			gjWall("b", [2]float64{5 + gapTol - 1e-12, 0}, [2]float64{5, 5}, 0),
 			gjWall("c", [2]float64{10, 0}, [2]float64{15, 0}, 0),
-			gjWall("d", [2]float64{15 + joinTol + 1e-12, 0}, [2]float64{15, 5}, 0),
+			gjWall("d", [2]float64{15 + gapTol + 1e-12, 0}, [2]float64{15, 5}, 0),
 			gjWall("e", [2]float64{0, 20}, [2]float64{10, 20}, 0),
-			gjWall("f", [2]float64{4, 20.1 + joinTol - 1e-12}, [2]float64{4, 25}, 0),
-			gjWall("g", [2]float64{6, 20.1 + joinTol + 1e-12}, [2]float64{6, 25}, 0),
+			gjWall("f", [2]float64{4, 20.1 + gapTol - 1e-12}, [2]float64{4, 25}, 0),
+			gjWall("g", [2]float64{6, 20.1 + gapTol + 1e-12}, [2]float64{6, 25}, 0),
 		},
 		"two faces catch one end": {
 			gjWall("lower", [2]float64{0, 0}, [2]float64{10, 0}, 0),
@@ -66,13 +66,13 @@ func fjGridPlans() map[string][]PlanWall {
 		},
 		"long diagonal": append(gjGrid(10, 0, [2]float64{}, 0),
 			gjWall("diag", [2]float64{-500, -500}, [2]float64{500, 500}, 0)),
-		// p - q across cell edge 0 rounds down onto joinTol (#189 review).
+		// p - q across cell edge 0 rounds down onto gapTol (#189 review).
 		"zero edge x": {
-			gjWall("a", [2]float64{joinTol, 0}, [2]float64{joinTol, 5}, 0),
+			gjWall("a", [2]float64{gapTol, 0}, [2]float64{joinTol, 5}, 0),
 			gjWall("b", [2]float64{-1e-20, 0}, [2]float64{-5, 0}, 0),
 		},
 		"zero edge y": {
-			gjWall("a", [2]float64{0, joinTol}, [2]float64{5, joinTol}, 0),
+			gjWall("a", [2]float64{0, gapTol}, [2]float64{5, joinTol}, 0),
 			gjWall("b", [2]float64{0, -1e-20}, [2]float64{0, -5}, 0),
 		},
 		"far away":    far,

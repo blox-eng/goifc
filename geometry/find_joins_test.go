@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -612,13 +613,13 @@ func TestFindJoinsRunTKeepsOpenings(t *testing.T) {
 }
 
 // TestFindJoinsTMovesAtMostTol: a partition at 30° to a face whose end is
-// 1.5 mm from it would move 3 mm along its axis to reach the face. An end
-// moves by at most the 2 mm tolerance, so it stays an open end.
+// 6 mm from it would move 12 mm along its axis to reach the face. An end
+// moves by at most the 1 cm tolerance, so it stays an open end.
 func TestFindJoinsTMovesAtMostTol(t *testing.T) {
 	w := fjWall("w", [2]float64{0, 0}, [2]float64{8, 0})
 	w.Side = SideRight // grows to y in [0, 0.2]
 	c, s := math.Cos(math.Pi/6), math.Sin(math.Pi/6)
-	p := fjWall("p", [2]float64{4, 0.2015}, [2]float64{4 + 3*c, 0.2015 + 3*s})
+	p := fjWall("p", [2]float64{4, 0.206}, [2]float64{4 + 3*c, 0.206 + 3*s})
 	got := fjBuild(t, w, p)
 	if got.Joins != nil {
 		t.Fatalf("joins = %+v, want none", got.Joins)
@@ -632,17 +633,17 @@ func TestFindJoinsTMovesAtMostTol(t *testing.T) {
 	if !open {
 		t.Fatalf("checks %+v, want an open end at p's start", got.Checks)
 	}
-	p.Edge[0] = [2]float64{4, 0.2009} // 1.8 mm along the axis: joins
+	p.Edge[0] = [2]float64{4, 0.2045} // 9 mm along the axis: joins
 	if got := fjBuild(t, w, p); len(got.Joins) != 1 {
 		t.Fatalf("joins = %+v, want one T", got.Joins)
 	}
 }
 
-// TestFindJoinsRunTNeedsOneCluster: four ends on a 1.5 mm square. Each end is
-// within 2 mm of its two neighbours but not of the end across the diagonal,
+// TestFindJoinsRunTNeedsOneCluster: four ends on an 8 mm square. Each end is
+// within 1 cm of its two neighbours but not of the end across the diagonal,
 // so no three of them are one point. No end may be given a run role twice.
 func TestFindJoinsRunTNeedsOneCluster(t *testing.T) {
-	const d = 0.0015
+	const d = 0.008
 	walls := []PlanWall{
 		fjWall("a", [2]float64{0, 0}, [2]float64{4, 0}),
 		fjWall("b", [2]float64{4 + d, 0}, [2]float64{8, 0}),
@@ -691,9 +692,9 @@ func TestFoundCornerMeshCapIsUnjoined(t *testing.T) {
 // a join listed against a face that is not there.
 func TestFoundTAfterRestoredWall(t *testing.T) {
 	a := PlanWall{ID: "a", Edge: [2][2]float64{{0, 0}, {4, 0}}, Side: SideRight, Thickness: 0.2, Height: 2.5}
-	b := PlanWall{ID: "b", Edge: [2][2]float64{{4, 0.0015}, {4.004, 0}}, Side: SideRight, Thickness: 0.2, Height: 2.5,
-		Openings: []Opening{{Offset: 0.0021, Width: 0.001, Height: 0.5}}}
-	p := PlanWall{ID: "p", Edge: [2][2]float64{{4.0011, 0.2}, {4.0011, 2}}, Side: SideLeft, Thickness: 0.0011, Base: 1.5, Height: 1}
+	b := PlanWall{ID: "b", Edge: [2][2]float64{{4, 0.0075}, {4.02, 0}}, Side: SideRight, Thickness: 0.2, Height: 2.5,
+		Openings: []Opening{{Offset: 0.0105, Width: 0.009, Height: 0.5}}}
+	p := PlanWall{ID: "p", Edge: [2][2]float64{{4.0055, 0.2}, {4.0055, 2}}, Side: SideLeft, Thickness: 0.0055, Base: 1.5, Height: 1}
 	got := fjBuild(t, a, b, p)
 	if got.Joins != nil {
 		t.Fatalf("joins = %+v, want none", got.Joins)
@@ -707,4 +708,68 @@ func TestFoundTAfterRestoredWall(t *testing.T) {
 	if !found {
 		t.Fatalf("unjoined %+v, want p on b not_on_face", fjUnjoined(got))
 	}
+}
+
+func fjFace() PlanWall {
+	w := fjWall("w", [2]float64{0, 0}, [2]float64{8, 0})
+	w.Side = SideRight // grows to y in [0, 0.2]
+	return w
+}
+
+func TestFindJoinsTWithin1cm(t *testing.T) {
+	for _, gap := range []float64{0.003, 0.009} {
+		w := fjFace()
+		p := fjWall("p", [2]float64{4, 0.2 + gap}, [2]float64{4, 3})
+		if want := []FoundJoin{{"p", EndA, "w", "path"}}; !reflect.DeepEqual(fjBuild(t, w, p).Joins, want) {
+			t.Fatalf("gap %v: joins = %+v, want %+v", gap, fjBuild(t, w, p).Joins, want)
+		}
+		snapped, _, _, _, _ := findJoins([]PlanWall{w, p})
+		if got := snapped[1].Edge[0]; math.Abs(got[0]-4) > 1e-12 || math.Abs(got[1]-0.2) > 1e-12 {
+			t.Fatalf("gap %v: p starts at %v, want (4, 0.2)", gap, got)
+		}
+	}
+}
+
+func TestFindJoinsOpenEndOver1cm(t *testing.T) {
+	p := fjWall("p", [2]float64{4, 0.211}, [2]float64{4, 3})
+	got := fjBuild(t, fjFace(), p)
+	if got.Joins != nil {
+		t.Fatalf("joins = %+v, want none", got.Joins)
+	}
+	for _, c := range got.Checks {
+		if c.Kind == CheckOpenEnd && c.Walls[0] == "p" && c.At == p.Edge[0] {
+			if math.Abs(c.Gap-0.011) > 1e-9 {
+				t.Fatalf("gap %v, want 0.011", c.Gap)
+			}
+			return
+		}
+	}
+	t.Fatalf("checks %+v, want an open end at p's start", got.Checks)
+}
+
+func TestFindJoinsCornerWithin1cm(t *testing.T) {
+	a := fjWall("a", [2]float64{0, 0}, [2]float64{4, 0})
+	b := fjWall("b", [2]float64{4, 0.005}, [2]float64{4, 3})
+	want := []FoundJoin{{"a", EndB, "b", "start"}, {"b", EndA, "a", "end"}}
+	if got := fjBuild(t, a, b); !reflect.DeepEqual(got.Joins, want) {
+		t.Fatalf("joins = %+v, want %+v", got.Joins, want)
+	}
+}
+
+// TestFindJoinsShortWallCrowded: a 5 mm wall has both ends within 1 cm of
+// its neighbours' ends, so the corner is ambiguous and is reported.
+func TestFindJoinsShortWallCrowded(t *testing.T) {
+	got := fjBuild(t,
+		fjWall("a", [2]float64{0, 0}, [2]float64{4, 0}),
+		fjWall("s", [2]float64{4, 0}, [2]float64{4, 0.005}),
+		fjWall("c", [2]float64{4, 0.005}, [2]float64{8, 0.005}))
+	if got.Joins != nil {
+		t.Fatalf("joins = %+v, want none", got.Joins)
+	}
+	for _, c := range got.Checks {
+		if c.Kind == CheckCrowdedCorner && slices.Contains(c.Walls, "s") {
+			return
+		}
+	}
+	t.Fatalf("checks %+v, want a crowded_corner naming s", got.Checks)
 }

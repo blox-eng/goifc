@@ -6,9 +6,14 @@ import (
 	"slices"
 )
 
-// joinTol is the distance within which two wall ends are the same point, and
-// within which an end lies on a face, for a found join.
+// joinTol is the distance within which two points are one: in rings and
+// rooms, storey overlaps, seams, and the shortest wall a plan joins.
 const joinTol = 2e-3
+
+// gapTol is the distance within which a found join takes two wall ends as one
+// point, or an end as on a face, so a plan drawn by hand or rounded to the
+// centimetre still closes.
+const gapTol = 1e-2
 
 // openEndReach is how far an open end looks for the wall it nearly meets.
 const openEndReach = 0.5
@@ -119,7 +124,7 @@ func findJoinsWith(walls []PlanWall, wideCells int) (snapped []PlanWall, corners
 		l := math.Hypot(b[0]-a[0], b[1]-a[1])
 		return [2]float64{(a[0] - b[0]) / l, (a[1] - b[1]) / l}
 	}
-	// near lists the ends of other usable, overlapping walls within joinTol of end e of wall i.
+	// near lists the ends of other usable, overlapping walls within gapTol of end e of wall i.
 	type ref struct {
 		wall int
 		end  End
@@ -139,15 +144,15 @@ func findJoinsWith(walls []PlanWall, wideCells int) (snapped []PlanWall, corners
 	near := func(i int, e End) []ref {
 		var out []ref
 		p := point(i, e)
-		// The slack covers p-q rounding down onto joinTol across a cell edge.
-		nearBuf = endGrid.query(p, joinTol+1e-9, nearBuf)
+		// The slack covers p-q rounding down onto gapTol across a cell edge.
+		nearBuf = endGrid.query(p, gapTol+1e-9, nearBuf)
 		for _, id := range nearBuf {
 			j, f := id/2, End(id%2+1)
 			if j == i || !overlaps(i, j) {
 				continue
 			}
 			q := point(j, f)
-			if math.Hypot(p[0]-q[0], p[1]-q[1]) <= joinTol {
+			if math.Hypot(p[0]-q[0], p[1]-q[1]) <= gapTol {
 				out = append(out, ref{j, f})
 			}
 		}
@@ -158,7 +163,7 @@ func findJoinsWith(walls []PlanWall, wideCells int) (snapped []PlanWall, corners
 	crowded := make([][2][]ref, n)
 	run := make([][2][2]ref, n) // the run each endRunT end stands on
 	// runT reports whether end r and others are three unclaimed ends at one
-	// point, all within joinTol of each other, two of them in line, and marks
+	// point, all within gapTol of each other, two of them in line, and marks
 	// them so.
 	runT := func(r ref, others []ref) bool {
 		members := append([]ref{r}, others...)
@@ -167,7 +172,7 @@ func findJoinsWith(walls []PlanWall, wideCells int) (snapped []PlanWall, corners
 		}) {
 			return false
 		}
-		if p, q := point(others[0].wall, others[0].end), point(others[1].wall, others[1].end); math.Hypot(p[0]-q[0], p[1]-q[1]) > joinTol {
+		if p, q := point(others[0].wall, others[0].end), point(others[1].wall, others[1].end); math.Hypot(p[0]-q[0], p[1]-q[1]) > gapTol {
 			return false
 		}
 		third := -1
@@ -345,7 +350,7 @@ func findRunT(walls []PlanWall, faces [][2]face, overlaps func(i, j int) bool, i
 		if !overlaps(i, k) {
 			continue
 		}
-		reach := totalThickness(walls[k].Thickness, walls[k].Layers) + joinTol
+		reach := totalThickness(walls[k].Thickness, walls[k].Layers) + gapTol
 		for _, f := range faces[k] {
 			d := f.depth(end)
 			out := d // how far the end lies outside the face
@@ -353,7 +358,7 @@ func findRunT(walls []PlanWall, faces [][2]face, overlaps func(i, j int) bool, i
 				out = -d
 			}
 			n := f.outward()
-			if out > joinTol || out < -reach || in[0]*n[0]+in[1]*n[1] <= 0 ||
+			if out > gapTol || out < -reach || in[0]*n[0]+in[1]*n[1] <= 0 ||
 				math.Abs(in[0]*f.frame.u[0]+in[1]*f.frame.u[1]) > math.Cos(minJoinAngle)+1e-12 {
 				continue
 			}
@@ -429,8 +434,8 @@ func findT(walls []PlanWall, faces [][2]face, boxes []faceBox, grid *nearGrid, u
 	}
 	l := math.Hypot(b[0]-a[0], b[1]-a[1])
 	in := [2]float64{(from[0] - end[0]) / l, (from[1] - end[1]) / l}
-	// The end moves at most joinTol onto the face, so the face is that near.
-	reach := joinTol + 1e-9
+	// The end moves at most gapTol onto the face, so the face is that near.
+	reach := gapTol + 1e-9
 	for _, j := range grid.query(end, reach, nil) {
 		if j == i || !usable[j] || boxes[j].dist(end) > reach || !overlaps(i, j) {
 			continue
@@ -438,13 +443,13 @@ func findT(walls []PlanWall, faces [][2]face, boxes []faceBox, grid *nearGrid, u
 		for _, f := range faces[j] {
 			d := f.depth(end)
 			n := f.outward()
-			if math.Abs(d) > joinTol || in[0]*n[0]+in[1]*n[1] <= 0 ||
+			if math.Abs(d) > gapTol || in[0]*n[0]+in[1]*n[1] <= 0 ||
 				math.Abs(in[0]*f.frame.u[0]+in[1]*f.frame.u[1]) > math.Cos(minJoinAngle)+1e-12 {
 				continue
 			}
 			// Moving the end by s along -in changes depth by -s·(in·g); solve for depth 0.
 			s := d / (in[0]*f.frame.g[0] + in[1]*f.frame.g[1])
-			if math.Abs(s) > joinTol { // a figure moves by at most the snapped tolerance
+			if math.Abs(s) > gapTol { // a figure moves by at most the snapped tolerance
 				continue
 			}
 			p := [2]float64{end[0] - in[0]*s, end[1] - in[1]*s}
