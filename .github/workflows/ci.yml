@@ -142,7 +142,7 @@ jobs:
           go-version-file: go.mod
           cache: true
       - name: golangci-lint
-        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
         with:
           version: v2.12.2
           args: --timeout=5m
@@ -185,7 +185,7 @@ jobs:
       # optional here: blox-eng/goifc is public, so tokenless upload from
       # Actions works, and the secret is read for the day that stops being true.
       - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           files: coverage.out
           fail_ci_if_error: false
@@ -212,7 +212,7 @@ jobs:
       # Lint job's golangci-lint, run at the repo root, never walks into this
       # module either — so lint it here, or nothing ever does.
       - name: golangci-lint (parity/)
-        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
         with:
           version: v2.12.2
           args: --timeout=5m
