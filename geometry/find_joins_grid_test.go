@@ -56,8 +56,8 @@ func fjGridPlans() map[string][]PlanWall {
 			gjWall("c", [2]float64{10, 0}, [2]float64{15, 0}, 0),
 			gjWall("d", [2]float64{15 + gapTol + 1e-12, 0}, [2]float64{15, 5}, 0),
 			gjWall("e", [2]float64{0, 20}, [2]float64{10, 20}, 0),
-			gjWall("f", [2]float64{4, 20.1 + gapTol - 1e-12}, [2]float64{4, 25}, 0),
-			gjWall("g", [2]float64{6, 20.1 + gapTol + 1e-12}, [2]float64{6, 25}, 0),
+			gjWall("f", [2]float64{4, 20 + gapTol - 1e-12}, [2]float64{4, 25}, 0),
+			gjWall("g", [2]float64{6, 20 + gapTol + 1e-12}, [2]float64{6, 25}, 0),
 		},
 		"two faces catch one end": {
 			gjWall("lower", [2]float64{0, 0}, [2]float64{10, 0}, 0),

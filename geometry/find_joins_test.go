@@ -686,16 +686,16 @@ func TestFoundCornerMeshCapIsUnjoined(t *testing.T) {
 	}
 }
 
-// TestFoundTAfterRestoredWall: b's start snaps onto a's end, which leaves the
-// two in line, so the corner is refused. The snap leaves b's door, which
-// keeps its place, under 1 mm from b's new start, so b is built as drawn.
-// p's T on b was trimmed against b's snapped face, and must be trimmed again against
-// the face b is built with, where it does not land: an unjoined check, not
-// a join listed against a face that is not there.
+// TestFoundTAfterRestoredWall: b's start is pulled 7.5 mm into line with a.
+// Its door keeps its place and then lies under 1 mm from b's new start, so b
+// is built as drawn. p's T on b was trimmed against b's pulled face, and
+// must be trimmed again against the face b is built with, where it does not
+// land: an unjoined check, not a join listed against a face that is not
+// there.
 func TestFoundTAfterRestoredWall(t *testing.T) {
 	a := PlanWall{ID: "a", Edge: [2][2]float64{{0, 0}, {4, 0}}, Side: SideRight, Thickness: 0.2, Height: 2.5}
-	b := PlanWall{ID: "b", Edge: [2][2]float64{{4, 0.0075}, {4.02, 0}}, Side: SideRight, Thickness: 0.2, Height: 2.5,
-		Openings: []Opening{{Offset: 0.003, Width: 0.005, Height: 0.5}}}
+	b := PlanWall{ID: "b", Edge: [2][2]float64{{4, 0.0075}, {5, 0}}, Side: SideRight, Thickness: 0.2, Height: 2.5,
+		Openings: []Opening{{Offset: 0.00103, Width: 0.005, Height: 0.5}}}
 	p := PlanWall{ID: "p", Edge: [2][2]float64{{4.0055, 0.2}, {4.0055, 2}}, Side: SideLeft, Thickness: 0.0055, Base: 1.5, Height: 1}
 	got := fjBuild(t, a, b, p)
 	if got.Joins != nil {
@@ -851,5 +851,65 @@ func TestFindJoinsRunWeldUnjoinedIsReported(t *testing.T) {
 	}
 	if !slices.Contains(got.Joins, FoundJoin{"b2", EndB, "r", "start"}) {
 		t.Fatalf("joins %+v, want b2's corner with r", got.Joins)
+	}
+}
+
+// TestFindJoinsRefusedRunFindsRoom: b's run onto a is refused because its
+// door would fall before its new start. b is built as drawn and leaves the
+// room a, r, t and l bound alone.
+func TestFindJoinsRefusedRunFindsRoom(t *testing.T) {
+	b := fjWall("b", [2]float64{5.995, 0}, [2]float64{9, 0})
+	b.Openings = []Opening{{Offset: 0.002, Width: 0.9, Height: 2.1}}
+	walls := []PlanWall{
+		fjWall("a", [2]float64{0, 0}, [2]float64{6, 0}),
+		fjWall("r", [2]float64{4, 0.2}, [2]float64{4, 4}),
+		fjWall("t", [2]float64{4, 4}, [2]float64{0, 4}),
+		fjWall("l", [2]float64{0, 4}, [2]float64{0, 0}),
+		b,
+	}
+	for i := range walls {
+		walls[i].Side = SideRight
+	}
+	got := fjBuild(t, walls...)
+	if len(got.Spaces) != 1 {
+		t.Fatalf("spaces %+v checks %+v, want one room", got.Spaces, got.Checks)
+	}
+}
+
+// TestFindJoinsRunTAfterRefusedCorner: a, b and p meet within 1 cm, a and
+// b in line. p's far end would weld onto d, which turns p past
+// minJoinAngle, so that corner is refused as too_short; p's T onto the run
+// stands, and no crowded check names walls the run pulled together.
+func TestFindJoinsRunTAfterRefusedCorner(t *testing.T) {
+	thin := func(w PlanWall) PlanWall { w.Thickness = 0.002; return w }
+	walls := []PlanWall{
+		thin(fjWall("a", [2]float64{0, 0}, [2]float64{4, 0})),
+		thin(fjWall("b", [2]float64{4.005, 0}, [2]float64{8, 0})),
+		thin(fjWall("d", [2]float64{4.03, 0}, [2]float64{4.03, -2})),
+		thin(fjWall("p", [2]float64{4.002, 0}, [2]float64{4.026031542398457, 0.006890933895425})),
+	}
+	snapped, corners, checks, _, runs := findJoins(walls)
+	if !reflect.DeepEqual(runs, [][2]int{{0, 1}}) || len(corners) != 0 || len(snapped[3].Joins) != 1 {
+		t.Fatalf("runs %v corners %+v p joins %+v", runs, corners, snapped[3].Joins)
+	}
+	for _, c := range checks {
+		if c.Kind == CheckCrowdedCorner || c.Kind == CheckUnjoined && (c.Reason != "too_short" || !reflect.DeepEqual(c.Walls, []string{"d", "p"})) {
+			t.Fatalf("check %+v", c)
+		}
+	}
+}
+
+// TestFindJoinsWeldKeepsDirection: s is 12 mm long, and welds at both ends
+// would turn it about 49°. A weld may not turn a wall that far.
+func TestFindJoinsWeldKeepsDirection(t *testing.T) {
+	walls := []PlanWall{
+		fjWall("a", [2]float64{-1, -0.008}, [2]float64{0.005, -0.008}),
+		fjWall("s", [2]float64{0, 0}, [2]float64{0.012, 0}),
+		fjWall("b", [2]float64{0.007, 0.008}, [2]float64{1, 0.008}),
+	}
+	snapped, _, _, _, _ := findJoins(walls)
+	d := snapped[1].Edge
+	if math.Abs(math.Atan2(d[1][1]-d[0][1], d[1][0]-d[0][0])) > minJoinAngle {
+		t.Fatalf("s turned to %v", d)
 	}
 }

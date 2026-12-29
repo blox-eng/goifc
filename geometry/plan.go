@@ -233,7 +233,7 @@ func BuildPlan(p Plan) (Built, error) {
 		for i, it := range p.Walls {
 			snapEdges[i] = it.Edge
 		}
-		corners, trims, strips, trimErrs, unjoined = trimFound(p, failed, drawn, corners, seams, runs, broken)
+		corners, runs, trims, strips, trimErrs, unjoined = trimFound(p, failed, drawn, corners, seams, runs, broken)
 		out.Joins, out.Checks = foundJoins(drawn, corners, p.Walls), append(out.Checks, unjoined...)
 		// A wall that went back to its drawn edge is built again from it.
 		for i, it := range p.Walls {

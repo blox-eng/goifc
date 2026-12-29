@@ -64,7 +64,8 @@ const (
 	endStraight
 	endCrowded
 	endT
-	endRunT // a T candidate at the end of a straight run
+	endRefused // a weld refused with an unjoined check
+	endRunT    // a T candidate at the end of a straight run
 )
 
 func (e End) index() int { return int(e) - 1 }
@@ -258,8 +259,48 @@ func findJoinsWith(walls []PlanWall, wideCells int) (snapped []PlanWall, corners
 		}
 		snapped[i].Edge[e.index()] = p
 	}
+	// unweld puts end e of wall i back where it was drawn.
+	unweld := func(i int, e End) {
+		snapped[i].Edge[e.index()] = walls[i].Edge[e.index()]
+		if e == EndA {
+			snapped[i].Openings = walls[i].Openings
+		}
+	}
+	// dropRun forgets the run of walls i and j.
+	dropRun := func(i, j int) {
+		if k := slices.IndexFunc(runs, func(r [2]int) bool { return r == [2]int{i, j} || r == [2]int{j, i} }); k >= 0 {
+			runs = slices.Delete(runs, k, k+1)
+		}
+	}
 	for _, c := range welds {
 		moveEnd(c.b, c.endB, snapped[c.a].Edge[c.endA.index()])
+	}
+	// A weld may not turn a short wall: one that the welds at both its ends
+	// would turn by more than minJoinAngle is too short for both, and its
+	// welds are refused.
+	for i := range walls {
+		if !usable[i] || snapped[i].Edge == walls[i].Edge {
+			continue
+		}
+		d, s := walls[i].Edge, snapped[i].Edge
+		u := [2]float64{d[1][0] - d[0][0], d[1][1] - d[0][1]}
+		v := [2]float64{s[1][0] - s[0][0], s[1][1] - s[0][1]}
+		if u[0]*v[0]+u[1]*v[1] >= math.Cos(minJoinAngle)*math.Hypot(u[0], u[1])*math.Hypot(v[0], v[1]) {
+			continue
+		}
+		for _, c := range welds {
+			if c.b != i {
+				continue
+			}
+			unweld(i, c.endB)
+			state[c.a][c.endA.index()], state[c.b][c.endB.index()] = endRefused, endRefused
+			corners = slices.DeleteFunc(corners, func(k corner) bool { return k == c })
+			dropRun(c.a, c.b)
+			checks = append(checks, PlanCheck{
+				Kind: CheckUnjoined, Reason: "too_short",
+				Walls: []string{walls[c.a].ID, walls[i].ID}, At: point(c.a, c.endA),
+			})
+		}
 	}
 
 	faces := make([][2]face, n)
@@ -540,8 +581,8 @@ func foundJoins(walls []PlanWall, corners []corner, snapped []PlanWall) []FoundJ
 //     goes back to drawn.
 //
 // It changes p.Walls, which must be the caller's own, and returns the
-// corners kept, the trims and strips, the errors left and the checks.
-func trimFound(p Plan, failed map[string]bool, drawn []PlanWall, corners []corner, seams map[[2]int]string, runs [][2]int, broken []int) ([]corner, []trimmedWall, []strip, []error, []PlanCheck) {
+// corners and runs kept, the trims and strips, the errors left and the checks.
+func trimFound(p Plan, failed map[string]bool, drawn []PlanWall, corners []corner, seams map[[2]int]string, runs [][2]int, broken []int) ([]corner, [][2]int, []trimmedWall, []strip, []error, []PlanCheck) {
 	index := make(map[string]int, len(p.Walls))
 	for i, w := range p.Walls {
 		index[w.ID] = i
@@ -607,12 +648,13 @@ func trimFound(p Plan, failed map[string]bool, drawn []PlanWall, corners []corne
 					continue
 				}
 				q := w.Edge[e.index()]
-				for _, r := range runs {
+				for k, r := range runs {
 					j := r[0] + r[1] - i
 					if r[0] != i && r[1] != i || q != p.Walls[j].Edge[0] && q != p.Walls[j].Edge[1] {
 						continue
 					}
 					unjoined(reason, *w, p.Walls[j], q)
+					runs = slices.Delete(runs, k, k+1) // rooms no longer join the two
 					dropped = true
 					break
 				}
@@ -668,7 +710,7 @@ func trimFound(p Plan, failed map[string]bool, drawn []PlanWall, corners []corne
 			}
 		}
 		if len(dropT) == 0 && len(dropC) == 0 && !restored {
-			return corners, trims, strips, errs, checks
+			return corners, runs, trims, strips, errs, checks
 		}
 		for i, ks := range dropT {
 			w := &p.Walls[i]
