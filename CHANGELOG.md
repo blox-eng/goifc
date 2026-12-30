@@ -18,6 +18,8 @@ minor versions, as the README states. Releases before v0.2.0 predate this file.
 
 ## Unreleased
 
+## v0.26.0 — 2026-12-30
+
 ### Added
 
 - **Joined walls close gaps up to 1 cm.** `BuildPlan` with `FindJoins` now
