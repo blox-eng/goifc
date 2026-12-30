@@ -92,8 +92,11 @@ func (m wallMitres) apply(span wallSpan) wallSpan {
 // it.
 func openingInMitre(w PlanWall, span wallSpan) bool {
 	t := totalThickness(w.Thickness, w.Layers)
+	square := wallSpan{span.length, 0, span.length}
 	for _, o := range w.Openings {
-		if outsideAtDepth(span, t, o) {
+		// An opening outside the square wall is the wall's own refusal,
+		// not this corner's.
+		if outsideAtDepth(span, t, o) && !outsideAtDepth(square, t, o) {
 			return true
 		}
 	}

@@ -6,9 +6,14 @@ import (
 	"slices"
 )
 
-// joinTol is the distance within which two wall ends are the same point, and
-// within which an end lies on a face, for a found join.
+// joinTol is the distance within which two points are one: in rings and
+// rooms, storey overlaps, seams, and the shortest wall a plan joins.
 const joinTol = 2e-3
+
+// gapTol is the distance within which a found join takes two wall ends as one
+// point, or an end as on a face, so a plan drawn by hand or rounded to the
+// centimetre still closes.
+const gapTol = 1e-2
 
 // openEndReach is how far an open end looks for the wall it nearly meets.
 const openEndReach = 0.5
@@ -59,7 +64,8 @@ const (
 	endStraight
 	endCrowded
 	endT
-	endRunT // a T candidate at the end of a straight run
+	endRefused // a weld refused with an unjoined check
+	endRunT    // a T candidate at the end of a straight run
 )
 
 func (e End) index() int { return int(e) - 1 }
@@ -119,7 +125,7 @@ func findJoinsWith(walls []PlanWall, wideCells int) (snapped []PlanWall, corners
 		l := math.Hypot(b[0]-a[0], b[1]-a[1])
 		return [2]float64{(a[0] - b[0]) / l, (a[1] - b[1]) / l}
 	}
-	// near lists the ends of other usable, overlapping walls within joinTol of end e of wall i.
+	// near lists the ends of other usable, overlapping walls within gapTol of end e of wall i.
 	type ref struct {
 		wall int
 		end  End
@@ -139,15 +145,15 @@ func findJoinsWith(walls []PlanWall, wideCells int) (snapped []PlanWall, corners
 	near := func(i int, e End) []ref {
 		var out []ref
 		p := point(i, e)
-		// The slack covers p-q rounding down onto joinTol across a cell edge.
-		nearBuf = endGrid.query(p, joinTol+1e-9, nearBuf)
+		// The slack covers p-q rounding down onto gapTol across a cell edge.
+		nearBuf = endGrid.query(p, gapTol+1e-9, nearBuf)
 		for _, id := range nearBuf {
 			j, f := id/2, End(id%2+1)
 			if j == i || !overlaps(i, j) {
 				continue
 			}
 			q := point(j, f)
-			if math.Hypot(p[0]-q[0], p[1]-q[1]) <= joinTol {
+			if math.Hypot(p[0]-q[0], p[1]-q[1]) <= gapTol {
 				out = append(out, ref{j, f})
 			}
 		}
@@ -155,10 +161,19 @@ func findJoinsWith(walls []PlanWall, wideCells int) (snapped []PlanWall, corners
 	}
 
 	state := make([][2]endState, n)
+	// welds are the ends a corner or a run pulls together: end endB of wall b
+	// moves onto end endA of wall a, with a < b.
+	var welds []corner
+	weld := func(x, y ref) {
+		if x.wall > y.wall {
+			x, y = y, x
+		}
+		welds = append(welds, corner{a: x.wall, b: y.wall, endA: x.end, endB: y.end})
+	}
 	crowded := make([][2][]ref, n)
 	run := make([][2][2]ref, n) // the run each endRunT end stands on
 	// runT reports whether end r and others are three unclaimed ends at one
-	// point, all within joinTol of each other, two of them in line, and marks
+	// point, all within gapTol of each other, two of them in line, and marks
 	// them so.
 	runT := func(r ref, others []ref) bool {
 		members := append([]ref{r}, others...)
@@ -167,7 +182,7 @@ func findJoinsWith(walls []PlanWall, wideCells int) (snapped []PlanWall, corners
 		}) {
 			return false
 		}
-		if p, q := point(others[0].wall, others[0].end), point(others[1].wall, others[1].end); math.Hypot(p[0]-q[0], p[1]-q[1]) > joinTol {
+		if p, q := point(others[0].wall, others[0].end), point(others[1].wall, others[1].end); math.Hypot(p[0]-q[0], p[1]-q[1]) > gapTol {
 			return false
 		}
 		third := -1
@@ -190,6 +205,7 @@ func findJoinsWith(walls []PlanWall, wideCells int) (snapped []PlanWall, corners
 		}
 		state[x.wall][x.end.index()], state[y.wall][y.end.index()] = endStraight, endStraight
 		runs = append(runs, [2]int{x.wall, y.wall})
+		weld(x, y)
 		state[t.wall][t.end.index()] = endRunT
 		run[t.wall][t.end.index()] = [2]ref{x, y}
 		for _, m := range members {
@@ -224,17 +240,67 @@ func findJoinsWith(walls []PlanWall, wideCells int) (snapped []PlanWall, corners
 				case dot < -math.Cos(minJoinAngle):
 					state[i][e.index()], state[o.wall][o.end.index()] = endStraight, endStraight
 					runs = append(runs, [2]int{i, o.wall})
+					weld(ref{i, e}, o)
 				case dot <= math.Cos(minJoinAngle):
 					state[i][e.index()], state[o.wall][o.end.index()] = endCorner, endCorner
 					if o.wall > i {
 						corners = append(corners, corner{a: i, b: o.wall, endA: e, endB: o.end})
+						welds = append(welds, corners[len(corners)-1])
 					}
 				}
 			}
 		}
 	}
-	for _, c := range corners {
-		snapped[c.b].Edge[c.endB.index()] = snapped[c.a].Edge[c.endA.index()]
+	// moveEnd moves end e of wall i to p; the wall's openings keep their
+	// place along the wall.
+	moveEnd := func(i int, e End, p [2]float64) {
+		if e == EndA {
+			snapped[i].Openings = keepOpenings(snapped[i], p)
+		}
+		snapped[i].Edge[e.index()] = p
+	}
+	// unweld puts end e of wall i back where it was drawn.
+	unweld := func(i int, e End) {
+		snapped[i].Edge[e.index()] = walls[i].Edge[e.index()]
+		if e == EndA {
+			snapped[i].Openings = walls[i].Openings
+		}
+	}
+	// dropRun forgets the run of walls i and j.
+	dropRun := func(i, j int) {
+		if k := slices.IndexFunc(runs, func(r [2]int) bool { return r == [2]int{i, j} || r == [2]int{j, i} }); k >= 0 {
+			runs = slices.Delete(runs, k, k+1)
+		}
+	}
+	for _, c := range welds {
+		moveEnd(c.b, c.endB, snapped[c.a].Edge[c.endA.index()])
+	}
+	// A weld may not turn a short wall: one that the welds at both its ends
+	// would turn by more than minJoinAngle is too short for both, and its
+	// welds are refused.
+	for i := range walls {
+		if !usable[i] || snapped[i].Edge == walls[i].Edge {
+			continue
+		}
+		d, s := walls[i].Edge, snapped[i].Edge
+		u := [2]float64{d[1][0] - d[0][0], d[1][1] - d[0][1]}
+		v := [2]float64{s[1][0] - s[0][0], s[1][1] - s[0][1]}
+		if u[0]*v[0]+u[1]*v[1] >= math.Cos(minJoinAngle)*math.Hypot(u[0], u[1])*math.Hypot(v[0], v[1]) {
+			continue
+		}
+		for _, c := range welds {
+			if c.b != i {
+				continue
+			}
+			unweld(i, c.endB)
+			state[c.a][c.endA.index()], state[c.b][c.endB.index()] = endRefused, endRefused
+			corners = slices.DeleteFunc(corners, func(k corner) bool { return k == c })
+			dropRun(c.a, c.b)
+			checks = append(checks, PlanCheck{
+				Kind: CheckUnjoined, Reason: "too_short",
+				Walls: []string{walls[c.a].ID, walls[i].ID}, At: point(c.a, c.endA),
+			})
+		}
 	}
 
 	faces := make([][2]face, n)
@@ -268,10 +334,7 @@ func findJoinsWith(walls []PlanWall, wideCells int) (snapped []PlanWall, corners
 					}
 					continue
 				}
-				if e == EndA {
-					snapped[i].Openings = keepOpenings(snapped[i], p)
-				}
-				snapped[i].Edge[e.index()] = p
+				moveEnd(i, e, p)
 				snapped[i].Joins = append(snapped[i].Joins, Join{End: e, Wall: walls[j].ID})
 				state[i][e.index()] = endT
 				if seams == nil {
@@ -284,7 +347,7 @@ func findJoinsWith(walls []PlanWall, wideCells int) (snapped []PlanWall, corners
 				continue
 			}
 			if j, p, ok := findT(snapped, faces, boxes, faceGrid, usable, overlaps, i, e); ok {
-				snapped[i].Edge[e.index()] = p
+				moveEnd(i, e, p)
 				snapped[i].Joins = append(snapped[i].Joins, Join{End: e, Wall: walls[j].ID})
 				state[i][e.index()] = endT
 			}
@@ -345,7 +408,7 @@ func findRunT(walls []PlanWall, faces [][2]face, overlaps func(i, j int) bool, i
 		if !overlaps(i, k) {
 			continue
 		}
-		reach := totalThickness(walls[k].Thickness, walls[k].Layers) + joinTol
+		reach := totalThickness(walls[k].Thickness, walls[k].Layers) + gapTol
 		for _, f := range faces[k] {
 			d := f.depth(end)
 			out := d // how far the end lies outside the face
@@ -353,7 +416,7 @@ func findRunT(walls []PlanWall, faces [][2]face, overlaps func(i, j int) bool, i
 				out = -d
 			}
 			n := f.outward()
-			if out > joinTol || out < -reach || in[0]*n[0]+in[1]*n[1] <= 0 ||
+			if out > gapTol || out < -reach || in[0]*n[0]+in[1]*n[1] <= 0 ||
 				math.Abs(in[0]*f.frame.u[0]+in[1]*f.frame.u[1]) > math.Cos(minJoinAngle)+1e-12 {
 				continue
 			}
@@ -374,8 +437,9 @@ func findRunT(walls []PlanWall, faces [][2]face, overlaps func(i, j int) bool, i
 	return j, partner, p, ok
 }
 
-// keepOpenings is w's openings measured from a, a new end A on w's axis, so
-// that they keep their place in the plan. A run-T end can move by the run's
+// keepOpenings is w's openings measured from a, a new end A, so that they
+// keep their place along w. An opening sits in its wall: when the move turns
+// w, the opening turns with it. A run-T end can move by the run's
 // thickness, more than the snap that may move an opening.
 func keepOpenings(w PlanWall, a [2]float64) []Opening {
 	if len(w.Openings) == 0 {
@@ -429,8 +493,8 @@ func findT(walls []PlanWall, faces [][2]face, boxes []faceBox, grid *nearGrid, u
 	}
 	l := math.Hypot(b[0]-a[0], b[1]-a[1])
 	in := [2]float64{(from[0] - end[0]) / l, (from[1] - end[1]) / l}
-	// The end moves at most joinTol onto the face, so the face is that near.
-	reach := joinTol + 1e-9
+	// The end moves at most gapTol onto the face, so the face is that near.
+	reach := gapTol + 1e-9
 	for _, j := range grid.query(end, reach, nil) {
 		if j == i || !usable[j] || boxes[j].dist(end) > reach || !overlaps(i, j) {
 			continue
@@ -438,13 +502,13 @@ func findT(walls []PlanWall, faces [][2]face, boxes []faceBox, grid *nearGrid, u
 		for _, f := range faces[j] {
 			d := f.depth(end)
 			n := f.outward()
-			if math.Abs(d) > joinTol || in[0]*n[0]+in[1]*n[1] <= 0 ||
+			if math.Abs(d) > gapTol || in[0]*n[0]+in[1]*n[1] <= 0 ||
 				math.Abs(in[0]*f.frame.u[0]+in[1]*f.frame.u[1]) > math.Cos(minJoinAngle)+1e-12 {
 				continue
 			}
 			// Moving the end by s along -in changes depth by -s·(in·g); solve for depth 0.
 			s := d / (in[0]*f.frame.g[0] + in[1]*f.frame.g[1])
-			if math.Abs(s) > joinTol { // a figure moves by at most the snapped tolerance
+			if math.Abs(s) > gapTol { // a figure moves by at most the snapped tolerance
 				continue
 			}
 			p := [2]float64{end[0] - in[0]*s, end[1] - in[1]*s}
@@ -518,8 +582,8 @@ func foundJoins(walls []PlanWall, corners []corner, snapped []PlanWall) []FoundJ
 //     goes back to drawn.
 //
 // It changes p.Walls, which must be the caller's own, and returns the
-// corners kept, the trims and strips, the errors left and the checks.
-func trimFound(p Plan, failed map[string]bool, drawn []PlanWall, corners []corner, seams map[[2]int]string, broken []int) ([]corner, []trimmedWall, []strip, []error, []PlanCheck) {
+// corners and runs kept, the trims and strips, the errors left and the checks.
+func trimFound(p Plan, failed map[string]bool, drawn []PlanWall, corners []corner, seams map[[2]int]string, runs [][2]int, broken []int) ([]corner, [][2]int, []trimmedWall, []strip, []error, []PlanCheck) {
 	index := make(map[string]int, len(p.Walls))
 	for i, w := range p.Walls {
 		index[w.ID] = i
@@ -578,6 +642,24 @@ func trimFound(p Plan, failed map[string]bool, drawn []PlanWall, corners []corne
 					dropped = true
 				}
 			}
+			// An end a run pulled onto its partner's end lists no join, so
+			// the run is reported here.
+			for _, e := range [2]End{EndA, EndB} {
+				if !moved(e) {
+					continue
+				}
+				q := w.Edge[e.index()]
+				for k, r := range runs {
+					j := r[0] + r[1] - i
+					if r[0] != i && r[1] != i || q != p.Walls[j].Edge[0] && q != p.Walls[j].Edge[1] {
+						continue
+					}
+					unjoined(reason, *w, p.Walls[j], q)
+					runs = slices.Delete(runs, k, k+1) // rooms no longer join the two
+					dropped = true
+					break
+				}
+			}
 			if w.Edge != drawn[i].Edge || !slices.Equal(w.Openings, drawn[i].Openings) {
 				w.Edge, w.Openings, restored = drawn[i].Edge, drawn[i].Openings, true
 			}
@@ -629,7 +711,7 @@ func trimFound(p Plan, failed map[string]bool, drawn []PlanWall, corners []corne
 			}
 		}
 		if len(dropT) == 0 && len(dropC) == 0 && !restored {
-			return corners, trims, strips, errs, checks
+			return corners, runs, trims, strips, errs, checks
 		}
 		for i, ks := range dropT {
 			w := &p.Walls[i]
