@@ -25,7 +25,7 @@ minor versions, as the README states. Releases before v0.2.0 predate this file.
   plan drawn by hand or rounded to the centimetre finds its rooms. Two walls
   drawn in line with a small gap are pulled together. A gap over 1 cm is still
   an `open_end` check with its `Gap`. When a join moves a wall's start, its
-  openings keep their place in the plan.
+  openings keep their place along the wall.
 
 ## v0.25.1 — 2026-12-20
 

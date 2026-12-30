@@ -252,7 +252,7 @@ func findJoinsWith(walls []PlanWall, wideCells int) (snapped []PlanWall, corners
 		}
 	}
 	// moveEnd moves end e of wall i to p; the wall's openings keep their
-	// place in the plan.
+	// place along the wall.
 	moveEnd := func(i int, e End, p [2]float64) {
 		if e == EndA {
 			snapped[i].Openings = keepOpenings(snapped[i], p)
@@ -437,8 +437,9 @@ func findRunT(walls []PlanWall, faces [][2]face, overlaps func(i, j int) bool, i
 	return j, partner, p, ok
 }
 
-// keepOpenings is w's openings measured from a, a new end A on w's axis, so
-// that they keep their place in the plan. A run-T end can move by the run's
+// keepOpenings is w's openings measured from a, a new end A, so that they
+// keep their place along w. An opening sits in its wall: when the move turns
+// w, the opening turns with it. A run-T end can move by the run's
 // thickness, more than the snap that may move an opening.
 func keepOpenings(w PlanWall, a [2]float64) []Opening {
 	if len(w.Openings) == 0 {

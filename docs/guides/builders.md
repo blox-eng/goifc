@@ -334,7 +334,7 @@ as a T-junction; a third wall that starts where two walls run on in line joins
 them as a T too. Ends that run on in a straight line are pulled together but
 list no join. Walls on different storeys (height ranges that overlap by 2 mm or
 less) join nothing, and walls of 2 mm or less are skipped. When a join moves a
-wall's start, its openings keep their place in the plan.
+wall's start, its openings keep their place along the wall.
 
 `Built.Joins` lists what was found. `Built.Spaces` lists the rooms the walls
 enclose: each is a hole in the footprints of a group of walls that join or
